@@ -1,0 +1,99 @@
+# ---------------------------------------------------------------------------
+# CI und Deployment
+#
+# Warum hier und nicht ueber die Vercel-Git-Integration?
+# Die Vercel-GitHub-App hat keinen Zugriff auf dieses private Repo, und
+# `vercel git connect` braucht eine interaktive Anmeldung. Der Weg ueber
+# Actions hat ohnehin einen Vorteil: Typecheck, Lint und Tests sind ein
+# echtes Gate - ein roter Test deployt nicht.
+#
+# Benoetigte Repository-Secrets (Settings -> Secrets and variables -> Actions):
+#   VERCEL_TOKEN       Access-Token mit Zugriff auf das Projekt
+#   VERCEL_ORG_ID      team_... bzw. Account-ID
+#   VERCEL_PROJECT_ID  prj_...
+#   APP_URL            https://songpilot.vercel.app  (fuer den Smoke-Test)
+# ---------------------------------------------------------------------------
+name: CI und Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Typecheck, Lint, Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Abhaengigkeiten installieren
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tests
+        # Enthaelt 35 Integrationstests gegen echtes Postgres (PGlite, WASM) -
+        # laeuft ohne Docker und ohne Datenbank-Zugangsdaten.
+        run: npm test
+
+  deploy:
+    name: Deploy nach Production
+    needs: quality
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Nach Vercel deployen
+        run: npx --yes vercel@59 deploy --prod --yes --token="$VERCEL_TOKEN"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+      - name: Smoke-Test gegen die Live-URL
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "APP_URL-Secret fehlt - Smoke-Test uebersprungen."
+            exit 0
+          fi
+
+          # Ein frisches Deployment braucht einen Moment, bis der Alias steht.
+          for attempt in $(seq 1 12); do
+            code=$(curl -s -o health.json -w '%{http_code}' "$APP_URL/api/health" || echo 000)
+            if [ "$code" = "200" ]; then
+              echo "Health ok:"
+              cat health.json
+              exit 0
+            fi
+            echo "Versuch $attempt: HTTP $code"
+            sleep 6
+          done
+
+          echo "Health-Check fehlgeschlagen. Letzte Antwort:"
+          cat health.json 2>/dev/null || echo "(keine)"
+          exit 1

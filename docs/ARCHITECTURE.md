@@ -94,7 +94,8 @@ in Spotify unveränderlich – bewusst als Option, nicht als Standard.
 
 Aufgerufen von drei Seiten:
 - **OBS-Overlay**, alle ~2 s, solange es offen ist → der Normalfall
-- **Dashboard**, solange es offen ist
+- **Dashboard**, solange es offen ist (der LivePoller rendert neu, die Seite
+  ruft `syncChannel` mit derselben Frischhaltegrenze auf)
 - **Vercel-Cron**, als Netz
 
 Was dabei passiert:

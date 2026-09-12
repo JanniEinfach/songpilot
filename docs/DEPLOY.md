@@ -164,7 +164,8 @@ auf taeglich. Wer `*/1 * * * *` haben will, braucht den Pro-Plan.
 
 ### Was der Cron macht
 Er ist **nur ein doppelter Boden**. Den Player-Sync treibt normalerweise das
-offene OBS-Overlay an (alle ~2 s), zusaetzlich das offene Dashboard. Der
+offene OBS-Overlay an (alle ~2 s), zusaetzlich das offene Dashboard
+(alle ~6 s). Der
 taegliche Lauf raeumt vor allem die kurzlebigen Hilfstabellen auf
 (`processed_events`, `oauth_states`, `skip_votes`).
 

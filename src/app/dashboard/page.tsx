@@ -11,6 +11,7 @@ import { ALL_COMMANDS } from '@/lib/bot/commands';
 import { listBlocklist, readStats } from '@/lib/db/misc';
 import type { ChannelRow } from '@/lib/db/types';
 import { findPlaying, listPending, listRecentlyPlayed, readNowPlaying } from '@/lib/db/queue';
+import { syncChannel } from '@/lib/player/sync';
 import type { CustomReward } from '@/lib/twitch/helix';
 import { listCustomRewards } from '@/lib/twitch/helix';
 import { getChannelTwitchToken } from '@/lib/twitch/tokens';
@@ -46,6 +47,20 @@ export default async function DashboardPage({
   const { channel, settings } = await requireChannel();
   const query = await searchParams;
   const spotifyStatus = typeof query.spotify === 'string' ? query.spotify : null;
+
+  // Das offene Dashboard treibt den Player-Sync mit an - genau wie das
+  // OBS-Overlay. Der LivePoller rendert alle paar Sekunden neu; die
+  // Frischhaltegrenze in syncChannel (3,5 s) verhindert, dass daraus mehr
+  // Spotify-Aufrufe werden als noetig.
+  //
+  // Ohne diesen Aufruf zeigte das Dashboard den zuletzt gespeicherten Stand -
+  // bei geschlossenem Overlay also beliebig alte Daten. Genau das ist beim
+  // Abnahmetest aufgefallen.
+  try {
+    await syncChannel(channel, { settings });
+  } catch (error) {
+    log.warn('dashboard.sync.failed', { channelId: channel.id, error: errorMessage(error) });
+  }
 
   const [snapshot, pending, playingItem, blocklist, stats, history, rewards] = await Promise.all([
     readNowPlaying(channel.id),
