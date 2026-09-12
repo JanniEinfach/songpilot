@@ -27,7 +27,12 @@ export async function GET(request: NextRequest) {
       { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (error) {
-    log.error('bot.channels.failed', { error: errorMessage(error) });
-    return Response.json({ ok: false, error: 'internal' }, { status: 500 });
+    const message = errorMessage(error);
+    log.error('bot.channels.failed', { error: message });
+
+    // Der Endpunkt ist bereits durch INTERNAL_API_SECRET geschuetzt. Die echte
+    // Meldung hier zurueckzugeben spart beim Betrieb eine Log-Suche - ein
+    // blankes "internal" kostete oben schon einen Debug-Umweg.
+    return Response.json({ ok: false, error: 'internal', detail: message }, { status: 500 });
   }
 }

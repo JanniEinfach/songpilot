@@ -194,32 +194,46 @@ export async function channelsDueForSync(limit = 25): Promise<string[]> {
   return rows.map((row) => (typeof row === 'string' ? row : row.id));
 }
 
+/**
+ * Kanal-Liste fuer den IRC-Worker: nur Login und Command-Prefix.
+ *
+ * Bewusst ZWEI einfache Abfragen statt einer Embed-Abfrage
+ * (`channel_settings(...)`): Embeds haengen daran, dass PostgREST die
+ * Fremdschluessel-Beziehung in seinem Schema-Cache kennt, und liefern bei
+ * 1:1-Beziehungen ein Objekt statt eines Arrays. Beides hat hier schon zu
+ * einem 500er gefuehrt. Zwei Abfragen sind bei <=500 Kanaelen billig und
+ * haengen von keiner Cache-Erkennung ab.
+ */
 export async function listChannelsForWorker(): Promise<
   { id: string; login: string; prefix: string }[]
 > {
-  const result = await db()
+  const channelsResult = await db()
     .from(CHANNEL_TABLE)
-    .select('id, twitch_login, channel_settings(enabled, command_prefix)')
-    .limit(500);
+    .select('id, twitch_login')
+    .limit(500)
+    .returns<{ id: string; twitch_login: string }[]>();
 
-  if (result.error) throw new Error(`DB-Fehler (listChannelsForWorker): ${result.error.message}`);
+  const channels = unwrap(channelsResult, 'listChannelsForWorker/channels');
+  if (channels.length === 0) return [];
 
-  type Joined = {
-    id: string;
-    twitch_login: string;
-    channel_settings: { enabled: boolean; command_prefix: string }[] | null;
-  };
+  const settingsResult = await db()
+    .from(SETTINGS_TABLE)
+    .select('channel_id, enabled, command_prefix')
+    .in(
+      'channel_id',
+      channels.map((row) => row.id),
+    )
+    .returns<{ channel_id: string; enabled: boolean; command_prefix: string }[]>();
 
-  return ((result.data ?? []) as Joined[])
-    .map((row) => {
-      const settings = row.channel_settings?.[0];
-      return {
-        id: row.id,
-        login: row.twitch_login,
-        prefix: settings?.command_prefix ?? '!',
-        enabled: settings?.enabled ?? false,
-      };
-    })
-    .filter((row) => row.enabled)
-    .map(({ id, login, prefix }) => ({ id, login, prefix }));
+  const settings = new Map(
+    unwrap(settingsResult, 'listChannelsForWorker/settings').map((row) => [row.channel_id, row]),
+  );
+
+  return channels
+    .filter((channel) => settings.get(channel.id)?.enabled === true)
+    .map((channel) => ({
+      id: channel.id,
+      login: channel.twitch_login,
+      prefix: settings.get(channel.id)?.command_prefix ?? '!',
+    }));
 }

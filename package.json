@@ -18,7 +18,8 @@
     "secrets": "node scripts/gen-secrets.mjs",
     "db:push": "supabase db push",
     "worker": "node worker/index.mjs",
-    "db:migrate": "node scripts/migrate.mjs"
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:find-host": "node scripts/find-db-host.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.58.0",
