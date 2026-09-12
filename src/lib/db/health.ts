@@ -3,6 +3,7 @@ import 'server-only';
 import {
   classifyDatabaseError,
   DATABASE_HINTS,
+  describeProbeError,
   healthResult,
   type DatabaseHealth,
 } from '@/lib/db/health-codes';
@@ -17,7 +18,7 @@ export { classifyDatabaseError, DATABASE_HINTS } from '@/lib/db/health-codes';
 const TIMEOUT_MS = 9000;
 
 /** Ergebnis einer Supabase-Abfrage auf das Minimum reduzieren. */
-type ProbeResult = { error: { message?: string } | null };
+type ProbeResult = { error: { message?: string | null } | null };
 
 async function probe(
   query: PromiseLike<ProbeResult>,
@@ -25,7 +26,7 @@ async function probe(
 ): Promise<string | null> {
   const fallback: ProbeResult = { error: { message: timeoutMessage } };
   const result = await withTimeout<ProbeResult>(query, TIMEOUT_MS, fallback);
-  return result.error ? (result.error.message ?? 'unbekannter Fehler') : null;
+  return describeProbeError(result.error);
 }
 
 /**
@@ -43,9 +44,11 @@ export async function checkDatabase(): Promise<DatabaseHealth> {
     return healthResult('config_missing', { detail: errorMessage(error).slice(0, 200) });
   }
 
-  // head-Query: liest keine Daten, nur Metadaten.
+  // Bewusst KEIN head: true - eine HEAD-Antwort hat keinen Body, PostgREST
+  // kann seine Fehlermeldung dann nicht mitschicken. limit(1) ist genauso
+  // guenstig und liefert im Fehlerfall eine verwertbare Meldung.
   const tableError = await probe(
-    client.from('channels').select('id', { count: 'exact', head: true }),
+    client.from('channels').select('id').limit(1),
     'Zeitueberschreitung bei der Datenbankabfrage.',
   );
 

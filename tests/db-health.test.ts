@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { classifyDatabaseError, DATABASE_HINTS } from '@/lib/db/health-codes';
+import {
+  classifyDatabaseError,
+  DATABASE_HINTS,
+  describeProbeError,
+} from '@/lib/db/health-codes';
 
 describe('classifyDatabaseError', () => {
   it('erkennt fehlende Tabellen (Migrationen nicht eingespielt)', () => {
@@ -61,5 +65,34 @@ describe('DATABASE_HINTS', () => {
 
   it('warnt beim Key-Fehler davor, den anon-Key zu verwenden', () => {
     expect(DATABASE_HINTS.key_rejected).toContain('anon');
+  });
+});
+
+describe('describeProbeError', () => {
+  it('gibt null zurueck, wenn kein Fehler vorliegt', () => {
+    expect(describeProbeError(null)).toBeNull();
+    expect(describeProbeError(undefined)).toBeNull();
+  });
+
+  it('gibt die Meldung durch', () => {
+    expect(describeProbeError({ message: 'relation does not exist' })).toBe(
+      'relation does not exist',
+    );
+  });
+
+  it('behandelt eine LEERE Meldung als echten Fehler', () => {
+    // Das war der Bug: bei head:true liefert postgrest-js { message: "" },
+    // weil HEAD-Antworten keinen Body haben. Ein Leerstring ist falsy - ein
+    // 404 wurde damit als "Tabelle vorhanden" gelesen.
+    const result = describeProbeError({ message: '' });
+
+    expect(result).not.toBeNull();
+    expect(result!.length).toBeGreaterThan(10);
+  });
+
+  it('behandelt fehlende und null-Meldungen ebenfalls als Fehler', () => {
+    expect(describeProbeError({})).not.toBeNull();
+    expect(describeProbeError({ message: null })).not.toBeNull();
+    expect(describeProbeError({ message: '   ' })).not.toBeNull();
   });
 });

@@ -69,3 +69,24 @@ export function healthResult(
     ...overrides,
   };
 }
+
+/**
+ * Fehlerobjekt einer Supabase-Antwort in eine verwertbare Meldung uebersetzen.
+ *
+ * Klingt trivial, war aber die Ursache einer falschen Diagnose: bei
+ * `head: true` schickt supabase-js eine HEAD-Anfrage, und HEAD-Antworten haben
+ * keinen Body. PostgREST kann seine Fehler-JSON also nicht mitschicken, und
+ * postgrest-js liefert `{ message: "" }`. Ein Leerstring ist in JavaScript
+ * falsy - `error.message ?? fallback` greift aber nur bei null/undefined.
+ * Ergebnis: ein 404 wurde als "Tabelle vorhanden" gelesen.
+ */
+export function describeProbeError(
+  error: { message?: string | null } | null | undefined,
+): string | null {
+  if (!error) return null;
+
+  const message = (error.message ?? '').trim();
+  if (message.length > 0) return message;
+
+  return 'Fehler ohne Meldung (leerer Antwortkoerper, typisch bei HEAD-Anfragen)';
+}
