@@ -114,7 +114,7 @@ src/
 │       ├── twitch/eventsub/      Chat- und Channel-Points-Webhook
 │       ├── overlay/[token]/state Overlay-Daten + Player-Herzschlag
 │       ├── bot/                  Schnittstelle für den optionalen IRC-Worker
-│       ├── cron/sync             Minuten-Cron als doppelter Boden
+│       ├── cron/sync             Aufräum-Cron (täglich) als doppelter Boden
 │       └── health                Konfigurationscheck ohne Secrets
 ├── lib/
 │   ├── bot/                      Command-Router, Rechte, Request-Pipeline, i18n
@@ -127,7 +127,7 @@ src/
 ├── middleware.ts                 nonce-CSP + Zugangsschutz
 supabase/migrations/              Schema, Funktionen, RLS
 worker/                           optionaler IRC-Reader (siehe worker/README.md)
-tests/                            152 Tests, inkl. echtem Postgres via PGlite
+tests/                            186 Tests, inkl. echtem Postgres via PGlite
 docs/                             Setup, Deployment, Architektur, OBS, Befehle
 ```
 
@@ -135,10 +135,14 @@ docs/                             Setup, Deployment, Architektur, OBS, Befehle
 
 ## Qualität
 
+Jeder Push nach `main` durchläuft `.github/workflows/ci.yml`: Typecheck, Lint
+und alle Tests. Erst wenn das grün ist, deployt der zweite Job nach Vercel und
+prüft anschließend `/api/health` der Live-URL. Ein roter Test deployt nicht.
+
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
-npm test            # 152 Tests (117 Unit + 35 Postgres-Integration)
+npm test            # 186 Tests (151 Unit + 35 Postgres-Integration)
 npm run build       # Produktionsbuild
 ```
 
@@ -146,6 +150,13 @@ Die Datenbanktests laufen gegen **echtes Postgres 17** (PGlite als WASM-Build) �
 ohne Docker und ohne Supabase-Projekt. Genau dieser Test hat aufgedeckt, dass
 `position` in Postgres ein reserviertes Wort ist und als Spaltenname in
 `RETURNS TABLE` nicht erlaubt ist.
+
+Selbstdiagnose im Betrieb:
+
+```
+GET /api/health          Umgebung + Datenbank, Statuscode 503 solange etwas fehlt
+GET /api/health?deep=1   zusätzlich: welche Tabellen und Funktionen fehlen konkret
+```
 
 ---
 
