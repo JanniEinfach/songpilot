@@ -1,8 +1,11 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-import { findChannelByOverlayToken } from '@/lib/db/channels';
+import { findChannelByOverlayToken, getSettings } from '@/lib/db/channels';
 import { parseOverlayOptions } from '@/lib/overlay/options';
+import { buildPublicState } from '@/lib/player/public-state';
+import type { PublicState } from '@/lib/player/state';
+import { errorMessage, log } from '@/lib/util/log';
 
 import OverlayClient from './overlay-client';
 
@@ -36,5 +39,19 @@ export default async function OverlayPage({
 
   const options = parseOverlayOptions(query);
 
-  return <OverlayClient token={token} options={options} />;
+  // Zustand schon serverseitig ermitteln: sonst zeigt das Overlay bei jedem
+  // Szenenwechsel in OBS kurz "Gerade läuft nichts", bis der erste Fetch
+  // zurueckkommt. Schlaegt es fehl, holt der Client den Zustand ohnehin nach.
+  let initialState: PublicState | null = null;
+  try {
+    const settings = await getSettings(channel.id);
+    initialState = await buildPublicState(channel, settings);
+  } catch (error) {
+    log.warn('overlay.initial_state.failed', {
+      channelId: channel.id,
+      error: errorMessage(error),
+    });
+  }
+
+  return <OverlayClient token={token} options={options} initialState={initialState} />;
 }

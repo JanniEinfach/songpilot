@@ -10,6 +10,9 @@ import './overlay.css';
 type Props = {
   token: string;
   options: OverlayOptions;
+  /** Serverseitig vorgerechneter Zustand - verhindert das Aufblitzen des
+   *  Leerlauf-Zustands beim ersten Rendern. */
+  initialState: PublicState | null;
 };
 
 type Snapshot = {
@@ -78,8 +81,10 @@ function Cover({ track, size }: { track: PublicTrack; size: number }) {
   );
 }
 
-export default function OverlayClient({ token, options }: Props) {
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+export default function OverlayClient({ token, options, initialState }: Props) {
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(
+    initialState ? { state: initialState, receivedAt: Date.now() } : null,
+  );
   // Zaehlt nur hoch, um den Fortschrittsbalken neu zu rendern - ohne Requests.
   const [, setTick] = useState(0);
 

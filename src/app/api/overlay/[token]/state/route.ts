@@ -1,9 +1,7 @@
 import type { NextRequest } from 'next/server';
 
 import { findChannelByOverlayToken, getSettings } from '@/lib/db/channels';
-import { findPlaying, listPending } from '@/lib/db/queue';
-import { currentFromSnapshot, toPublicTrack, type PublicState } from '@/lib/player/state';
-import { syncChannel } from '@/lib/player/sync';
+import { buildPublicState } from '@/lib/player/public-state';
 import { errorMessage, log } from '@/lib/util/log';
 
 export const runtime = 'nodejs';
@@ -16,14 +14,8 @@ const NO_STORE = {
   'Access-Control-Allow-Origin': '*',
 };
 
-const FRIENDLY_ERRORS: Record<string, string> = {
-  not_connected: 'Spotify ist nicht verbunden.',
-  premium_required: 'Spotify Premium erforderlich.',
-  no_active_device: 'Kein aktives Spotify-Gerät.',
-};
-
 /**
- * Herzstück des Overlays. Der Aufruf erledigt bewusst zwei Dinge gleichzeitig:
+ * Herzstueck des Overlays. Der Aufruf erledigt bewusst zwei Dinge gleichzeitig:
  * Zustand ausliefern UND den Player-Sync antreiben. Solange das Overlay in OBS
  * offen ist, braucht die Anwendung damit keinen eigenen Worker.
  */
@@ -43,30 +35,7 @@ export async function GET(
     }
 
     const settings = await getSettings(channel.id);
-    const { snapshot } = await syncChannel(channel, { settings });
-
-    const [pending, playingItem] = await Promise.all([
-      listPending(channel.id, 12),
-      findPlaying(channel.id),
-    ]);
-
-    const errorCode = snapshot?.error_code ?? null;
-
-    const payload: PublicState = {
-      channel: { name: channel.twitch_display_name, login: channel.twitch_login },
-      enabled: settings.enabled,
-      isPlaying: snapshot?.is_playing ?? false,
-      fetchedAt: snapshot ? Date.parse(snapshot.fetched_at) : Date.now(),
-      progressMs: snapshot?.progress_ms ?? 0,
-      current: currentFromSnapshot(snapshot, playingItem),
-      // Der aktuell laufende Eintrag steht nicht mehr in `pending`, deshalb
-      // ist das hier wirklich "als nächstes".
-      queue: pending.map(toPublicTrack),
-      queueLength: pending.length,
-      device: snapshot?.device_name ?? null,
-      volume: snapshot?.volume_percent ?? null,
-      error: errorCode ? (FRIENDLY_ERRORS[errorCode] ?? null) : null,
-    };
+    const payload = await buildPublicState(channel, settings);
 
     return new Response(JSON.stringify(payload), { status: 200, headers: NO_STORE });
   } catch (error) {
