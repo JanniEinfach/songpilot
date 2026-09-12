@@ -7,7 +7,7 @@
 export type Lang = 'de' | 'en';
 
 const de = {
-  'sr.usage': 'So gehts: {prefix}sr <Songname oder Spotify-Link> – z. B. {prefix}sr Daft Punk - One More Time',
+  'sr.usage': 'So gehts: {prefix}sr <Songname oder Link> – Spotify, Apple Music, YouTube, Deezer, SoundCloud und Tidal gehen alle.',
   'sr.disabled': 'Song-Requests sind gerade aus. 🚫',
   'sr.no_spotify': 'Spotify ist noch nicht verbunden – @{broadcaster} muss das im Dashboard erledigen.',
   'sr.not_live': 'Song-Requests gibts nur im Live-Stream. 😴',
@@ -22,8 +22,10 @@ const de = {
   'sr.blocked_track': '"{title}" steht auf der Sperrliste. 🚫',
   'sr.blocked_artist': '{artist} steht auf der Sperrliste. 🚫',
   'sr.blocked_user': '@{user}, du darfst hier keine Songs wünschen.',
-  'sr.not_found': 'Nichts gefunden für "{query}". Versuch es mit "Artist - Titel" oder einem Spotify-Link.',
-  'sr.unsupported_link': '{entity}-Links gehen nicht, ich brauche einen einzelnen Track. 🎵',
+  'sr.not_found': 'Nichts gefunden für "{query}". Versuch es mit "Artist - Titel" oder einem Link.',
+  'sr.unsupported_link': '{entity}-Links von {service} gehen nicht – ich brauche einen einzelnen Song. 🎵',
+  'sr.link_failed': 'Den {service}-Link konnte ich nicht auflösen. Versuch es mit "Artist - Titel".',
+  'sr.link_not_found': '"{title}" (von {service}) habe ich hier nicht gefunden. 🤷',
   'sr.not_playable': '"{title}" ist in dieser Region nicht abspielbar. 🌍',
   'sr.added': '✅ "{title}" – {artist} ist auf Platz {position} (ca. {wait}). [@{user}]',
   'sr.added_next': '✅ "{title}" – {artist} läuft als nächstes! [@{user}]',
@@ -88,7 +90,7 @@ const de = {
 export type MessageKey = keyof typeof de;
 
 const en: Record<MessageKey, string> = {
-  'sr.usage': 'Usage: {prefix}sr <song name or Spotify link> – e.g. {prefix}sr Daft Punk - One More Time',
+  'sr.usage': 'Usage: {prefix}sr <song name or link> – Spotify, Apple Music, YouTube, Deezer, SoundCloud and Tidal all work.',
   'sr.disabled': 'Song requests are currently off. 🚫',
   'sr.no_spotify': 'Spotify is not connected yet – @{broadcaster} needs to link it in the dashboard.',
   'sr.not_live': 'Song requests only work while live. 😴',
@@ -103,8 +105,10 @@ const en: Record<MessageKey, string> = {
   'sr.blocked_track': '"{title}" is on the block list. 🚫',
   'sr.blocked_artist': '{artist} is on the block list. 🚫',
   'sr.blocked_user': '@{user}, you are not allowed to request songs here.',
-  'sr.not_found': 'No results for "{query}". Try "Artist - Title" or a Spotify link.',
-  'sr.unsupported_link': '{entity} links do not work, I need a single track. 🎵',
+  'sr.not_found': 'No results for "{query}". Try "Artist - Title" or a link.',
+  'sr.unsupported_link': '{entity} links from {service} do not work – I need a single song. 🎵',
+  'sr.link_failed': 'Could not resolve that {service} link. Try "Artist - Title" instead.',
+  'sr.link_not_found': '"{title}" (from {service}) was not found here. 🤷',
   'sr.not_playable': '"{title}" is not playable in this region. 🌍',
   'sr.added': '✅ "{title}" – {artist} is #{position} in the queue (~{wait}). [@{user}]',
   'sr.added_next': '✅ "{title}" – {artist} is up next! [@{user}]',

@@ -23,7 +23,20 @@ import {
   type SpotifyTrack,
   type TrackSummary,
 } from '@/lib/spotify/api';
-import { buildSearchQuery, describeEntity, parseTrackRef } from '@/lib/spotify/parse';
+import {
+  describeHint,
+  hintToQuery,
+  pickBestCandidate,
+  type TrackHint,
+} from '@/lib/music/hints';
+import {
+  describeEntity,
+  describeService,
+  parseMusicLink,
+  type MusicLink,
+} from '@/lib/music/links';
+import { resolveMusicLink } from '@/lib/music/lookup';
+import { buildSearchQuery } from '@/lib/spotify/parse';
 import { errorMessage, log } from '@/lib/util/log';
 import { formatDuration, formatWait, normalizeForCompare, sanitizeChatInput } from '@/lib/util/misc';
 
@@ -98,37 +111,50 @@ export async function addRequest(request: AddRequestInput): Promise<AddRequestOu
   const raw = sanitizeChatInput(request.input);
   if (raw.length === 0) return reject(tr('sr.usage', { prefix }));
 
-  const ref = parseTrackRef(raw);
-  if (ref.kind === 'empty') return reject(tr('sr.usage', { prefix }));
-  if (ref.kind === 'unsupported') {
-    return reject(tr('sr.unsupported_link', { entity: describeEntity(ref.entity) }));
+  const link = parseMusicLink(raw);
+  if (link.kind === 'empty') return reject(tr('sr.usage', { prefix }));
+  if (link.kind === 'unsupported') {
+    return reject(
+      tr('sr.unsupported_link', {
+        entity: describeEntity(link.entity),
+        service: describeService(link.service),
+      }),
+    );
   }
 
   let track: SpotifyTrack | null = null;
 
-  if (ref.kind === 'track') {
-    const result = await getTrack(channel, ref.id);
+  if (link.kind === 'spotify-track') {
+    const result = await getTrack(channel, link.id);
     if (!result.ok) {
       if (isPremiumRequired(result.error)) return reject(tr('sr.premium_required'));
       log.warn('request.track.failed', { channelId: channel.id, error: result.error.message });
       return reject(tr('sr.not_found', { query: raw }));
     }
     track = result.value;
+  } else if (link.kind === 'text') {
+    track = await searchByText(channel, link.text);
+    if (!track) return reject(tr('sr.not_found', { query: link.text }));
   } else {
-    const result = await searchTracks(channel, buildSearchQuery(ref.text));
-    if (!result.ok) {
-      log.warn('request.search.failed', { channelId: channel.id, error: result.error.message });
-      return reject(tr('sr.error'));
+    // Link eines anderen Dienstes: erst ueber dessen oeffentliche Schnittstelle
+    // in Titel und Interpret aufloesen, dann hier suchen.
+    const resolved = await resolveMusicLink(link);
+    if (!resolved.ok) {
+      log.info('request.link.unresolved', { kind: link.kind, reason: resolved.error });
+      return reject(tr('sr.link_failed', { service: serviceOfLink(link) }));
     }
 
-    track = pickPlayable(result.value);
+    const hint = resolved.value;
+    track = await searchByHint(channel, hint);
+
     if (!track) {
-      // Zweiter Versuch als reine Volltextsuche - hilft bei Tippfehlern in
-      // der "Artist - Titel"-Erkennung.
-      const fallback = await searchTracks(channel, ref.text);
-      track = fallback.ok ? pickPlayable(fallback.value) : null;
+      return reject(
+        tr('sr.link_not_found', {
+          title: describeHint(hint),
+          service: describeService(hint.service),
+        }),
+      );
     }
-    if (!track) return reject(tr('sr.not_found', { query: ref.text }));
   }
 
   const summary = toTrackSummary(track);
@@ -248,6 +274,78 @@ export async function addRequest(request: AddRequestInput): Promise<AddRequestOu
   });
 
   return { accepted: true, reply, itemId };
+}
+
+/** Menschlicher Dienstname fuer Fehlermeldungen. */
+function serviceOfLink(link: MusicLink): string {
+  switch (link.kind) {
+    case 'apple-song':
+      return describeService('apple');
+    case 'youtube-video':
+      return describeService('youtube');
+    case 'deezer-track':
+    case 'deezer-short':
+      return describeService('deezer');
+    case 'soundcloud':
+      return describeService('soundcloud');
+    case 'tidal-track':
+      return describeService('tidal');
+    case 'page':
+      return describeService(link.service);
+    default:
+      return describeService('unbekannt');
+  }
+}
+
+/** Freitextsuche mit Feldsyntax und Volltext-Rueckfall. */
+async function searchByText(
+  channel: ChannelRow,
+  text: string,
+): Promise<SpotifyTrack | null> {
+  const primary = await searchTracks(channel, buildSearchQuery(text));
+  const first = primary.ok ? pickPlayable(primary.value) : null;
+  if (first) return first;
+
+  // Zweiter Versuch als reine Volltextsuche - hilft bei Tippfehlern in der
+  // "Artist - Titel"-Erkennung.
+  const fallback = await searchTracks(channel, text);
+  return fallback.ok ? pickPlayable(fallback.value) : null;
+}
+
+/**
+ * Sucht den Song, der am besten zu einem aufgeloesten Fremd-Link passt.
+ *
+ * Anders als bei der Freitextsuche wird hier bewertet statt einfach den ersten
+ * Treffer zu nehmen: die Spieldauer aus dem Ursprungsdienst unterscheidet
+ * zuverlaessig zwischen Original, Remix und Live-Fassung.
+ */
+async function searchByHint(
+  channel: ChannelRow,
+  hint: TrackHint,
+): Promise<SpotifyTrack | null> {
+  const queries = [buildSearchQuery(hintToQuery(hint)), hintToQuery(hint)];
+  const seen = new Map<string, SpotifyTrack>();
+
+  for (const query of queries) {
+    const result = await searchTracks(channel, query);
+    if (!result.ok) continue;
+    for (const candidate of result.value) {
+      if (candidate.id && !seen.has(candidate.id)) seen.set(candidate.id, candidate);
+    }
+    if (seen.size >= 5) break;
+  }
+
+  if (seen.size === 0) return null;
+
+  const scored = [...seen.values()].map((candidate) => ({
+    title: candidate.name,
+    artist: candidate.artists.map((artist) => artist.name).join(', '),
+    durationMs: candidate.duration_ms,
+    playable: candidate.is_playable !== false,
+    track: candidate,
+  }));
+
+  return pickBestCandidate(scored, hint)?.track ?? null;
 }
 
 /** Sperrliste + Laenge + Explicit. Gibt die Absage zurueck oder `null`. */

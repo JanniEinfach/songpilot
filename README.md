@@ -25,7 +25,7 @@ OBS-Overlay     ──▶  /api/overlay/<token>/state
 ### Chat
 | Befehl | Wer | Wirkung |
 |--------|-----|---------|
-| `!sr <song>` | alle* | Song wünschen – Suchbegriff, `Artist - Titel` oder Spotify-Link |
+| `!sr <song>` | alle* | Song wünschen – Suchbegriff, `Artist - Titel` oder **Link von jedem Dienst** |
 | `!song` | alle | Was läuft gerade (mit Wunsch-von-Name) |
 | `!queue` | alle | Die nächsten Songs |
 | `!mysongs` | alle | Eigene Wünsche mit Position |
@@ -45,6 +45,23 @@ OBS-Overlay     ──▶  /api/overlay/<token>/state
 
 Alle Befehle haben Aliase (`!sr` = `!songrequest` = `!songwunsch` …), der Prefix ist
 pro Kanal einstellbar, und die Antworten gibt es auf **Deutsch oder Englisch**.
+
+### Links von jedem Dienst
+`!sr` versteht Links von **Spotify, Apple Music, YouTube, YouTube Music, Deezer,
+SoundCloud, Tidal, Bandcamp und Amazon Music** – auch wenn der Kanal über einen
+anderen Dienst abspielt. Der Link wird über die öffentliche Schnittstelle des
+Ursprungsdienstes in Titel und Interpret aufgelöst (ohne API-Schlüssel) und dann
+auf dem Wiedergabe-Dienst gesucht.
+
+Damit dabei nicht der falsche Song landet, wird bewertet statt einfach den
+ersten Treffer zu nehmen: Titel, Interpret und vor allem die **Spieldauer** aus
+dem Ursprungsdienst – dieselbe Aufnahme ist sekundengenau gleich lang, ein Remix
+oder eine Live-Fassung nicht. YouTube-Titel werden zusätzlich von Beiwerk wie
+`(Official Video)` befreit, ohne `(Remix)` oder `(feat. …)` zu verlieren.
+
+Abgerufen werden ausschließlich Adressen bekannter Musikdienste, auch nach
+Weiterleitungen – sonst wäre das ein SSRF-Hebel, weil Zuschauer beliebige URLs
+in den Chat schreiben können.
 
 ### Overlay für OBS
 Vier Layouts (`card`, `bar`, `text`, `queue`), vier Looks (`glass`, `dark`, `light`, `neon`),
@@ -118,6 +135,7 @@ src/
 │       └── health                Konfigurationscheck ohne Secrets
 ├── lib/
 │   ├── bot/                      Command-Router, Rechte, Request-Pipeline, i18n
+│   ├── music/                    Link-Erkennung aller Dienste, Titel-Heuristik
 │   ├── twitch/                   OAuth, Helix, EventSub, Signaturprüfung
 │   ├── spotify/                  OAuth, API, Link-Parser
 │   ├── player/                   Sync, Übergabe an Spotify, Steuerung
@@ -127,7 +145,7 @@ src/
 ├── middleware.ts                 nonce-CSP + Zugangsschutz
 supabase/migrations/              Schema, Funktionen, RLS
 worker/                           optionaler IRC-Reader (siehe worker/README.md)
-tests/                            186 Tests, inkl. echtem Postgres via PGlite
+tests/                            233 Tests, inkl. echtem Postgres via PGlite
 docs/                             Setup, Deployment, Architektur, OBS, Befehle
 ```
 
@@ -142,7 +160,7 @@ prüft anschließend `/api/health` der Live-URL. Ein roter Test deployt nicht.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
-npm test            # 186 Tests (151 Unit + 35 Postgres-Integration)
+npm test            # 233 Tests (198 Unit + 35 Postgres-Integration)
 npm run build       # Produktionsbuild
 ```
 

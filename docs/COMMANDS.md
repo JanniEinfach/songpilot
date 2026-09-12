@@ -14,24 +14,58 @@ laufen weitere Bots mit demselben Prefix, und „unknown command“-Spam hilft n
 ### `!sr <song>`
 Aliase: `!songrequest` · `!request` · `!songwunsch` · `!addsong`
 
-Nimmt drei Eingabeformen:
+Nimmt jede dieser Formen:
 
 ```
 !sr daft punk one more time                          Freitextsuche
 !sr Daft Punk - One More Time                        Artist - Titel  (treffsicherer)
 !sr One More Time by Daft Punk                        Titel by Artist
+
+Links - egal von welchem Dienst:
 !sr https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT
-!sr https://open.spotify.com/intl-de/track/...?si=... Sprachpräfix und si werden ignoriert
+!sr https://music.apple.com/de/album/kitchen/1443108897?i=1443109064
+!sr https://www.youtube.com/watch?v=dQw4w9WgXcQ
+!sr https://youtu.be/dQw4w9WgXcQ
+!sr https://music.youtube.com/watch?v=dQw4w9WgXcQ
+!sr https://www.deezer.com/de/track/3135556
+!sr https://soundcloud.com/forss/flickermood
+!sr https://tidal.com/browse/track/77822794
+!sr https://artist.bandcamp.com/track/song-name
 !sr spotify:track:4cOdK2wGLETKBW3PvgPWqT
-!sr 4cOdK2wGLETKBW3PvgPWqT                            nackte Track-ID
 ```
 
-`Artist - Titel` und `Titel by Artist` werden in Spotify-Feldsuchen übersetzt
-(`track:"…" artist:"…"`) – das trifft deutlich zuverlässiger als reine
-Volltextsuche. Findet das nichts, wird automatisch nochmal als Volltext gesucht.
+### Wie Links von anderen Diensten funktionieren
 
-Album-, Playlist- und Artist-Links werden mit einer Erklärung abgelehnt: es muss
-ein einzelner Track sein.
+Abgespielt wird immer über den Dienst, den der Kanal verbunden hat (aktuell
+Spotify). Ein Link von woanders wird deshalb zuerst über die **öffentliche
+Schnittstelle des Ursprungsdienstes** in Titel und Interpret aufgelöst und
+dann hier gesucht:
+
+| Dienst | Quelle | Schlüssel nötig |
+|--------|--------|-----------------|
+| Apple Music | iTunes Lookup API | nein |
+| YouTube / YouTube Music | oEmbed | nein |
+| Deezer | öffentliche API | nein |
+| SoundCloud | oEmbed | nein |
+| Tidal, Bandcamp, Amazon Music | OpenGraph der Seite | nein |
+
+**Damit nicht der falsche Song landet**, wird nicht einfach der erste Treffer
+genommen. Jeder Kandidat wird bewertet – Titel, Interpret und vor allem die
+**Spieldauer** aus dem Ursprungsdienst. Dieselbe Aufnahme ist praktisch immer
+sekundengenau gleich lang, ein Remix oder eine Live-Fassung fast nie.
+
+Bei YouTube wird der Videotitel zusätzlich von Beiwerk befreit:
+`Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)` wird zu
+Interpret `Rick Astley` und Titel `Never Gonna Give You Up`. Zusätze, die den
+Song identifizieren – `(Remix)`, `(feat. …)`, `(Live)`, `(Radio Edit)` –
+bleiben dabei erhalten.
+
+Aus Sicherheitsgründen ruft der Server ausschließlich Adressen bekannter
+Musikdienste ab, auch nach Weiterleitungen. Alles andere wird nie abgerufen,
+sondern als Suchtext behandelt.
+
+Album-, Playlist- und Interpreten-Links werden mit einer Erklärung abgelehnt:
+es muss ein einzelner Song sein.
 
 **Antworten**
 
