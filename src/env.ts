@@ -34,6 +34,66 @@ export function appUrl(): string {
   return 'http://localhost:3000';
 }
 
+// ---------------------------------------------------------------------------
+// Supabase-Variablen auflösen
+// ---------------------------------------------------------------------------
+
+/**
+ * Die Vercel-Supabase-Integration legt die Variablen optional mit einem frei
+ * gewaehlten Prefix an - aus `SUPABASE_URL` wird dann z. B. `test_SUPABASE_URL`.
+ * Ausserdem gibt es inzwischen zwei Key-Generationen: den klassischen
+ * `service_role`-JWT und die neueren `sb_secret_...`-Keys. Beide funktionieren
+ * mit supabase-js.
+ *
+ * Statt den Prefix im Vercel-Dialog erraten zu muessen, akzeptieren wir hier
+ * jede dieser Schreibweisen - in fester, dokumentierter Reihenfolge, damit das
+ * Verhalten vorhersagbar bleibt.
+ */
+function resolveBySuffix(suffix: string): string | undefined {
+  const keys = Object.keys(process.env)
+    .filter((key) => key.endsWith(suffix))
+    // NEXT_PUBLIC_* landet im Browser-Bundle und ist nie der Secret-Key.
+    .filter((key) => !key.startsWith('NEXT_PUBLIC_'))
+    .sort();
+
+  for (const key of keys) {
+    const value = optional(key);
+    if (value) return value;
+  }
+  return undefined;
+}
+
+function resolveSupabase(candidates: string[], label: string): string {
+  for (const candidate of candidates) {
+    const value = candidate.startsWith('_')
+      ? resolveBySuffix(candidate)
+      : optional(candidate);
+    if (value) return value;
+  }
+
+  throw new Error(
+    `${label} fehlt. Erwartet wird eine dieser Variablen: ${candidates
+      .map((name) => (name.startsWith('_') ? `<PREFIX>${name}` : name))
+      .join(', ')}. Siehe docs/SETUP.md.`,
+  );
+}
+
+const SUPABASE_URL_CANDIDATES = ['SUPABASE_URL', '_SUPABASE_URL'];
+
+const SUPABASE_KEY_CANDIDATES = [
+  'SUPABASE_SERVICE_ROLE_KEY',
+  '_SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_SECRET_KEY',
+  '_SUPABASE_SECRET_KEY',
+];
+
+/** Fuer Diagnose: laesst sich die Variable ueberhaupt aufloesen? */
+function canResolve(candidates: string[]): boolean {
+  return candidates.some((candidate) =>
+    candidate.startsWith('_') ? Boolean(resolveBySuffix(candidate)) : Boolean(optional(candidate)),
+  );
+}
+
 export const env = {
   get sessionSecret() {
     return required('SESSION_SECRET');
@@ -63,10 +123,10 @@ export const env = {
   },
 
   get supabaseUrl() {
-    return required('SUPABASE_URL');
+    return resolveSupabase(SUPABASE_URL_CANDIDATES, 'Supabase-URL');
   },
   get supabaseServiceRoleKey() {
-    return required('SUPABASE_SERVICE_ROLE_KEY');
+    return resolveSupabase(SUPABASE_KEY_CANDIDATES, 'Supabase-Service-Key');
   },
 
   get cronSecret() {
@@ -86,7 +146,7 @@ export const env = {
 
 /** Fuer die Statusanzeige im Dashboard: was ist konfiguriert, was fehlt? */
 export function configReport(): { key: string; ok: boolean }[] {
-  const keys = [
+  const simple = [
     'SESSION_SECRET',
     'ENCRYPTION_KEY',
     'TWITCH_CLIENT_ID',
@@ -94,10 +154,13 @@ export function configReport(): { key: string; ok: boolean }[] {
     'TWITCH_EVENTSUB_SECRET',
     'SPOTIFY_CLIENT_ID',
     'SPOTIFY_CLIENT_SECRET',
-    'SUPABASE_URL',
-    'SUPABASE_SERVICE_ROLE_KEY',
   ];
-  return keys.map((key) => ({ key, ok: Boolean(optional(key)) }));
+
+  return [
+    ...simple.map((key) => ({ key, ok: Boolean(optional(key)) })),
+    { key: 'SUPABASE_URL', ok: canResolve(SUPABASE_URL_CANDIDATES) },
+    { key: 'SUPABASE_SERVICE_ROLE_KEY', ok: canResolve(SUPABASE_KEY_CANDIDATES) },
+  ];
 }
 
 /** Ist eine plattformweite Spotify-App hinterlegt? (sonst nur BYO moeglich) */
