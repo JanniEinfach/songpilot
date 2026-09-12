@@ -232,6 +232,34 @@ IRC-Worker verwenden.
 
 ---
 
+## Lockfile und CI
+
+`npm ci` in der Pipeline ist strikt: package.json und package-lock.json muessen
+exakt zusammenpassen. npm laesst plattformspezifische optionale Pakete aber je
+nach Install-Plattform aus dem Lockfile weg - nach einem `npm install` unter
+Windows fehlen dann Linux-Eintraege, und die Pipeline scheitert mit
+
+```
+npm error `npm ci` can only install packages when your package.json and
+npm error package-lock.json are in sync.
+npm error Missing: @emnapi/runtime@... from lock file
+```
+
+Deshalb nach jeder Aenderung an den Abhaengigkeiten einmal:
+
+```bash
+npm install --package-lock-only --os=linux --cpu=x64
+```
+
+Gegenpruefen lassen sich beide Plattformen ohne Installation:
+
+```bash
+npm ci --dry-run --os=linux --cpu=x64
+npm ci --dry-run
+```
+
+---
+
 ## Update einspielen
 
 ```bash

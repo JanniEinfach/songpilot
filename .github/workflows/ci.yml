@@ -39,6 +39,11 @@ jobs:
           cache: npm
 
       - name: Abhaengigkeiten installieren
+        # npm ci ist absichtlich strikt. Damit es auf Linux durchlaeuft, muss
+        # das Lockfile die plattformspezifischen optionalen Pakete enthalten -
+        # npm laesst die je nach Install-Plattform sonst weg. Nach jedem
+        # `npm install` unter Windows daher einmal:
+        #   npm install --package-lock-only --os=linux --cpu=x64
         run: npm ci
 
       - name: Typecheck
