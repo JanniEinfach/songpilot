@@ -1,0 +1,12 @@
+{
+  "name": "songpilot-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Anonymer IRC-Reader, der Commands an die SongPilot-API weitergibt",
+  "main": "index.mjs",
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

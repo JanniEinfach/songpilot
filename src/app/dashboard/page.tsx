@@ -1,0 +1,168 @@
+import { OverlayConfigurator } from '@/app/dashboard/_components/client-bits';
+import { BlocklistPanel, StatsPanel } from '@/app/dashboard/_components/lists';
+import { QueuePanel } from '@/app/dashboard/_components/queue-panel';
+import { SettingsForm } from '@/app/dashboard/_components/settings-form';
+import { ConnectionPanel, NowPlayingPanel } from '@/app/dashboard/_components/status';
+import { rotateOverlayTokenAction } from '@/app/dashboard/actions';
+import { SubmitButton } from '@/app/dashboard/_components/client-bits';
+import { appUrl, env } from '@/env';
+import { requireChannel } from '@/lib/auth';
+import { ALL_COMMANDS } from '@/lib/bot/commands';
+import { listBlocklist, readStats } from '@/lib/db/misc';
+import type { ChannelRow } from '@/lib/db/types';
+import { findPlaying, listPending, listRecentlyPlayed, readNowPlaying } from '@/lib/db/queue';
+import type { CustomReward } from '@/lib/twitch/helix';
+import { listCustomRewards } from '@/lib/twitch/helix';
+import { getChannelTwitchToken } from '@/lib/twitch/tokens';
+import { errorMessage, log } from '@/lib/util/log';
+import { withTimeout } from '@/lib/util/misc';
+
+export const dynamic = 'force-dynamic';
+
+/** Belohnungen laden, aber das Dashboard nie daran aufhaengen. */
+async function loadRewards(channel: ChannelRow): Promise<CustomReward[]> {
+  try {
+    const token = await getChannelTwitchToken(channel);
+    if (!token.ok) return [];
+
+    const result = await withTimeout(
+      listCustomRewards(token.value, channel.twitch_user_id),
+      3000,
+      { ok: false as const, error: 'timeout' },
+    );
+
+    return result.ok ? result.value : [];
+  } catch (error) {
+    log.debug('dashboard.rewards.failed', { channelId: channel.id, error: errorMessage(error) });
+    return [];
+  }
+}
+
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { channel, settings } = await requireChannel();
+  const query = await searchParams;
+  const spotifyStatus = typeof query.spotify === 'string' ? query.spotify : null;
+
+  const [snapshot, pending, playingItem, blocklist, stats, history, rewards] = await Promise.all([
+    readNowPlaying(channel.id),
+    listPending(channel.id, 50),
+    findPlaying(channel.id),
+    listBlocklist(channel.id),
+    readStats(channel.id, 30),
+    listRecentlyPlayed(channel.id, 6),
+    loadRewards(channel),
+  ]);
+
+  const remainingMs =
+    snapshot?.is_playing && snapshot.duration_ms
+      ? Math.max(0, snapshot.duration_ms - (snapshot.progress_ms ?? 0))
+      : 0;
+
+  const base = appUrl();
+  const isOwner = env.ownerTwitchLogin === channel.twitch_login.toLowerCase();
+
+  return (
+    <div style={{ display: 'grid', gap: '0.9rem' }}>
+      <div className="dash-grid">
+        <NowPlayingPanel snapshot={snapshot} playingItem={playingItem} settings={settings} />
+        <ConnectionPanel
+          channel={channel}
+          settings={settings}
+          spotifyStatus={spotifyStatus}
+          hasPlatformApp={Boolean(env.spotifyClientId && env.spotifyClientSecret)}
+          hasBotAccount={Boolean(env.botTwitchRefreshToken)}
+        />
+      </div>
+
+      <div className="dash-grid">
+        <QueuePanel items={pending} aheadMs={remainingMs} />
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <p className="eyebrow">OBS</p>
+              <h2>Overlay</h2>
+            </div>
+            <form action={rotateOverlayTokenAction}>
+              <SubmitButton
+                className="btn btn--tiny btn--ghost"
+                confirm="Neues Token erzeugen? Die alte Overlay-URL funktioniert danach nicht mehr."
+              >
+                Token neu
+              </SubmitButton>
+            </form>
+          </div>
+          <div className="panel-body">
+            <OverlayConfigurator baseUrl={base} token={channel.overlay_token} />
+          </div>
+        </section>
+      </div>
+
+      <SettingsForm
+        settings={settings}
+        rewards={rewards}
+        hasBotAccount={Boolean(env.botTwitchRefreshToken)}
+      />
+
+      <div className="dash-grid">
+        <StatsPanel stats={stats} history={history} />
+        <BlocklistPanel entries={blocklist} />
+      </div>
+
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <p className="eyebrow">Referenz</p>
+            <h2>Chat-Befehle</h2>
+          </div>
+          <span className="badge">Prefix {settings.command_prefix}</span>
+        </div>
+        <div className="panel-body">
+          <ul
+            style={{
+              listStyle: 'none',
+              margin: 0,
+              padding: 0,
+              display: 'grid',
+              gap: '0.3rem',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 15rem), 1fr))',
+            }}
+          >
+            {ALL_COMMANDS.map((command) => (
+              <li key={command.names[0]} style={{ fontSize: '0.78rem' }}>
+                <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--color-mint)' }}>
+                  {settings.command_prefix}
+                  {command.names[0]}
+                </code>
+                {command.modOnly && (
+                  <span style={{ marginLeft: '0.35rem', fontSize: '0.66rem', color: 'var(--color-amber)' }}>
+                    MOD
+                  </span>
+                )}
+                {command.names.length > 1 && (
+                  <span style={{ color: 'var(--color-ink-4)' }}>
+                    {' '}
+                    · auch {command.names.slice(1, 4).join(', ')}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {isOwner && (
+        <p style={{ fontSize: '0.74rem', color: 'var(--color-ink-4)', textAlign: 'center' }}>
+          Instanz-Check:{' '}
+          <a href="/api/health" style={{ textDecoration: 'underline' }}>
+            /api/health
+          </a>
+        </p>
+      )}
+    </div>
+  );
+}

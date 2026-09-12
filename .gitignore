@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+build/
+coverage/
+.vercel/
+.env
+.env.local
+.env*.local
+next-env.d.ts
+*.tsbuildinfo
+.DS_Store
+supabase/.temp/
+worker/node_modules/
+
+# Lokale Deploy-Tokens (nie committen)
+.deploy-secrets

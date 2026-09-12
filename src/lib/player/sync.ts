@@ -1,0 +1,285 @@
+import 'server-only';
+
+import { getSettings, markSynced } from '@/lib/db/channels';
+import {
+  advance,
+  findPushed,
+  listPending,
+  readNowPlaying,
+  setStatus,
+  writeNowPlaying,
+} from '@/lib/db/queue';
+import type { ChannelRow, NowPlayingRow, QueueItemRow, SettingsRow } from '@/lib/db/types';
+import {
+  getPlayerState,
+  getUserQueue,
+  isNotConnected,
+  isPremiumRequired,
+  isRateLimited,
+  type SpotifyEpisode,
+  type SpotifyPlayerState,
+  type SpotifyTrack,
+} from '@/lib/spotify/api';
+import { PLAYER_SNAPSHOT_TTL_MS } from '@/lib/spotify/config';
+import { pushNext } from '@/lib/player/push';
+import { errorMessage, log } from '@/lib/util/log';
+
+export type SyncOutcome = {
+  snapshot: NowPlayingRow | null;
+  playingItem: QueueItemRow | null;
+  fromCache: boolean;
+};
+
+function isTrack(item: SpotifyTrack | SpotifyEpisode | null): item is SpotifyTrack {
+  return item?.type === 'track';
+}
+
+function snapshotFromPlayer(
+  channelId: string,
+  state: SpotifyPlayerState | null,
+): Partial<NowPlayingRow> & { channel_id: string } {
+  if (!state || !state.item) {
+    return {
+      channel_id: channelId,
+      is_playing: false,
+      item_type: null,
+      track_id: null,
+      track_uri: null,
+      track_name: null,
+      artist_names: null,
+      album_name: null,
+      album_image_url: null,
+      duration_ms: null,
+      progress_ms: null,
+      device_name: state?.device?.name ?? null,
+      volume_percent: state?.device?.volume_percent ?? null,
+      shuffle: state?.shuffle_state ?? null,
+      error_code: null,
+      error_message: null,
+    };
+  }
+
+  const item = state.item;
+
+  if (isTrack(item)) {
+    const images = [...item.album.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
+    return {
+      channel_id: channelId,
+      is_playing: state.is_playing,
+      item_type: 'track',
+      track_id: item.id,
+      track_uri: item.uri,
+      track_name: item.name,
+      artist_names: item.artists.map((artist) => artist.name).join(', '),
+      album_name: item.album.name,
+      album_image_url: images[0]?.url ?? null,
+      duration_ms: item.duration_ms,
+      progress_ms: state.progress_ms ?? 0,
+      device_name: state.device?.name ?? null,
+      volume_percent: state.device?.volume_percent ?? null,
+      shuffle: state.shuffle_state,
+      error_code: null,
+      error_message: null,
+    };
+  }
+
+  // Podcast-Episode: anzeigen, aber nicht in die Queue-Buchhaltung nehmen.
+  const episode = item;
+  return {
+    channel_id: channelId,
+    is_playing: state.is_playing,
+    item_type: 'episode',
+    track_id: null,
+    track_uri: episode.uri,
+    track_name: episode.name,
+    artist_names: episode.show?.name ?? 'Podcast',
+    album_name: episode.show?.name ?? null,
+    album_image_url: episode.images?.[0]?.url ?? null,
+    duration_ms: episode.duration_ms,
+    progress_ms: state.progress_ms ?? 0,
+    device_name: state.device?.name ?? null,
+    volume_percent: state.device?.volume_percent ?? null,
+    shuffle: state.shuffle_state,
+    error_code: null,
+    error_message: null,
+  };
+}
+
+function isFresh(snapshot: NowPlayingRow | null): boolean {
+  if (!snapshot) return false;
+  const age = Date.now() - Date.parse(snapshot.fetched_at);
+  return Number.isFinite(age) && age >= 0 && age < PLAYER_SNAPSHOT_TTL_MS;
+}
+
+/**
+ * Herzschlag des Players.
+ *
+ * Wird aufgerufen von:
+ *  - dem OBS-Overlay (alle ~2s, solange der Stream laeuft)
+ *  - dem Dashboard (solange es offen ist)
+ *  - dem Vercel-Cron (Minutentakt, als Netz und doppelter Boden)
+ *
+ * Aufgaben:
+ *  1. Spotify-Zustand holen (mit Cache, damit Rate-Limits nicht reissen)
+ *  2. Trackwechsel erkennen und unsere Queue nachziehen
+ *  3. "pushed" Songs verifizieren, die der Streamer manuell weggeskippt hat
+ *  4. Rechtzeitig den naechsten Song an Spotify uebergeben
+ */
+export async function syncChannel(
+  channel: ChannelRow,
+  options: { force?: boolean; settings?: SettingsRow } = {},
+): Promise<SyncOutcome> {
+  const cached = await readNowPlaying(channel.id);
+
+  if (!options.force && isFresh(cached)) {
+    return { snapshot: cached, playingItem: null, fromCache: true };
+  }
+
+  const settings = options.settings ?? (await getSettings(channel.id));
+
+  if (!channel.spotify_refresh_token_enc) {
+    const row = {
+      channel_id: channel.id,
+      is_playing: false,
+      error_code: 'not_connected',
+      error_message: 'Spotify ist nicht verbunden.',
+    };
+    await writeNowPlaying(row);
+    return { snapshot: { ...(cached ?? emptySnapshot(channel.id)), ...row }, playingItem: null, fromCache: false };
+  }
+
+  const playerResult = await getPlayerState(channel);
+
+  if (!playerResult.ok) {
+    const error = playerResult.error;
+
+    // Rate-Limit: alten Snapshot behalten, sonst flackert das Overlay.
+    if (isRateLimited(error)) {
+      log.warn('player.rate_limited', { channelId: channel.id });
+      return { snapshot: cached, playingItem: null, fromCache: true };
+    }
+
+    const code = isNotConnected(error)
+      ? 'not_connected'
+      : isPremiumRequired(error)
+        ? 'premium_required'
+        : `http_${error.status}`;
+
+    await writeNowPlaying({
+      channel_id: channel.id,
+      is_playing: false,
+      error_code: code,
+      error_message: error.message.slice(0, 240),
+    });
+
+    return {
+      snapshot: { ...(cached ?? emptySnapshot(channel.id)), error_code: code, error_message: error.message },
+      playingItem: null,
+      fromCache: false,
+    };
+  }
+
+  const state = playerResult.value;
+  const snapshot = snapshotFromPlayer(channel.id, state);
+  const currentTrackId = snapshot.item_type === 'track' ? (snapshot.track_id ?? null) : null;
+
+  // 2) Queue-Buchhaltung nachziehen.
+  let playingItem: QueueItemRow | null = null;
+  try {
+    playingItem = await advance(channel.id, currentTrackId);
+  } catch (error) {
+    log.warn('player.advance.failed', { channelId: channel.id, error: errorMessage(error) });
+  }
+
+  // 3) Uebergebenen Song verifizieren: hat der Streamer ihn manuell weggeskippt?
+  const pushed = await findPushed(channel.id);
+  if (pushed && pushed.track_id !== currentTrackId) {
+    const pushedAgeMs = pushed.pushed_at ? Date.now() - Date.parse(pushed.pushed_at) : 0;
+
+    if (pushedAgeMs > 20_000) {
+      const queueResult = await getUserQueue(channel);
+      if (queueResult.ok) {
+        const stillQueued = queueResult.value.queue.some((track) => track.id === pushed.track_id);
+        if (!stillQueued) {
+          await setStatus(pushed.id, 'skipped', 'nicht mehr in der Spotify-Queue');
+          log.info('player.pushed.vanished', { channelId: channel.id, itemId: pushed.id });
+        }
+      }
+    }
+  }
+
+  // 4) Naechsten Song rechtzeitig uebergeben.
+  if (settings.queue_mode === 'managed' && settings.enabled) {
+    const duration = snapshot.duration_ms ?? 0;
+    const progress = snapshot.progress_ms ?? 0;
+    const remainingMs = Math.max(0, duration - progress);
+    const leadMs = settings.push_lead_seconds * 1000;
+
+    const nothingPlaying = !snapshot.is_playing || duration === 0;
+    const nearingEnd = snapshot.is_playing && remainingMs <= leadMs;
+
+    // Ohne aktives Geraet antwortet Spotify auf /me/player mit 204 (state = null).
+    // Ein Push wuerde dann garantiert mit NO_ACTIVE_DEVICE scheitern - den
+    // Aufruf sparen wir uns und melden es stattdessen ans Overlay.
+    if (state === null) {
+      snapshot.error_code = 'no_active_device';
+      snapshot.error_message = 'Kein aktives Spotify-Geraet.';
+    } else if (nothingPlaying || nearingEnd) {
+      const pending = await listPending(channel.id, 1);
+      if (pending.length > 0) {
+        const outcome = await pushNext(channel, state?.device?.id ?? undefined);
+        if (outcome.reason === 'no_device') {
+          snapshot.error_code = 'no_active_device';
+          snapshot.error_message = 'Kein aktives Spotify-Geraet.';
+        } else if (outcome.reason === 'premium') {
+          snapshot.error_code = 'premium_required';
+          snapshot.error_message = 'Spotify Premium erforderlich.';
+        }
+      }
+    }
+  }
+
+  if (playingItem) {
+    snapshot.queue_item_id = playingItem.id;
+    snapshot.requested_by_name = playingItem.requested_by_name;
+  } else {
+    snapshot.queue_item_id = null;
+    snapshot.requested_by_name = null;
+  }
+
+  await writeNowPlaying(snapshot);
+  await markSynced(channel.id);
+
+  const merged: NowPlayingRow = {
+    ...emptySnapshot(channel.id),
+    ...cached,
+    ...snapshot,
+    fetched_at: new Date().toISOString(),
+  } as NowPlayingRow;
+
+  return { snapshot: merged, playingItem, fromCache: false };
+}
+
+export function emptySnapshot(channelId: string): NowPlayingRow {
+  return {
+    channel_id: channelId,
+    is_playing: false,
+    item_type: null,
+    track_id: null,
+    track_uri: null,
+    track_name: null,
+    artist_names: null,
+    album_name: null,
+    album_image_url: null,
+    duration_ms: null,
+    progress_ms: null,
+    device_name: null,
+    volume_percent: null,
+    shuffle: null,
+    queue_item_id: null,
+    requested_by_name: null,
+    fetched_at: new Date(0).toISOString(),
+    error_code: null,
+    error_message: null,
+  };
+}

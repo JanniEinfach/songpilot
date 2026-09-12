@@ -1,0 +1,391 @@
+/* ==========================================================================
+   OBS-Overlay
+   Muss transparent sein, darf nicht scrollen und soll ausschliesslich
+   compositor-freundliche Eigenschaften animieren (transform/opacity).
+   ========================================================================== */
+
+html,
+body {
+  background: transparent !important;
+  overflow: hidden !important;
+  margin: 0;
+}
+
+/* Die Atmosphaere-Layer des Dashboards haben im Overlay nichts zu suchen. */
+body::before,
+body::after {
+  display: none !important;
+}
+
+.ov-root {
+  --ov-accent: #1ed760;
+  --ov-radius: 18px;
+  --ov-bg: oklch(14% 0.02 275 / 0.72);
+  --ov-fg: oklch(97% 0.005 270);
+  --ov-fg-dim: oklch(74% 0.012 270);
+  --ov-line: oklch(100% 0 0 / 0.1);
+  --ov-blur: 22px;
+
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  padding: 12px;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--ov-fg);
+  transform-origin: top left;
+}
+
+.ov-root[data-align='center'] {
+  justify-content: center;
+  transform-origin: top center;
+}
+
+.ov-root[data-align='right'] {
+  justify-content: flex-end;
+  transform-origin: top right;
+}
+
+/* ---------------------------------------------------------------- Themes -- */
+
+.ov-root[data-theme='dark'] {
+  --ov-bg: oklch(12% 0.012 270 / 0.92);
+  --ov-blur: 0px;
+}
+
+.ov-root[data-theme='light'] {
+  --ov-bg: oklch(98% 0.004 260 / 0.9);
+  --ov-fg: oklch(20% 0.015 270);
+  --ov-fg-dim: oklch(45% 0.015 270);
+  --ov-line: oklch(0% 0 0 / 0.1);
+  --ov-blur: 14px;
+}
+
+.ov-root[data-theme='neon'] {
+  --ov-bg: oklch(10% 0.03 285 / 0.82);
+  --ov-line: color-mix(in oklab, var(--ov-accent) 55%, transparent);
+  --ov-blur: 10px;
+}
+
+/* ------------------------------------------------------------------ Card -- */
+
+.ov-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 14px;
+  align-items: center;
+  max-width: 560px;
+  padding: 12px;
+  border: 1px solid var(--ov-line);
+  border-radius: var(--ov-radius);
+  background: var(--ov-bg);
+  backdrop-filter: blur(var(--ov-blur)) saturate(130%);
+  box-shadow: 0 24px 60px -30px oklch(0% 0 0 / 0.85);
+  overflow: hidden;
+  will-change: transform, opacity;
+  animation: ov-enter 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ov-root[data-theme='neon'] .ov-card {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--ov-accent) 45%, transparent),
+    0 0 34px -6px color-mix(in oklab, var(--ov-accent) 55%, transparent),
+    0 24px 60px -34px oklch(0% 0 0 / 0.9);
+}
+
+/* Weicher Farbschimmer aus dem Cover - ersetzt eine echte Farbextraktion
+   und kostet null Rechenzeit.
+   Selektor absichtlich zweistufig: `.ov-card > *` weiter unten setzt
+   `position: relative` und wuerde bei gleicher Spezifitaet gewinnen - der
+   Schimmer laege dann im Grid-Fluss und wuerde das Layout zerreissen. */
+.ov-card > .ov-card__glow {
+  position: absolute;
+  inset: -40% -20% auto -20%;
+  height: 180%;
+  z-index: 0;
+  filter: blur(42px) saturate(160%);
+  opacity: 0.4;
+  transform: translateZ(0);
+  pointer-events: none;
+}
+
+.ov-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.ov-art {
+  width: 72px;
+  height: 72px;
+  border-radius: calc(var(--ov-radius) - 8px);
+  object-fit: cover;
+  background: oklch(35% 0.02 270);
+  box-shadow: 0 8px 22px -12px oklch(0% 0 0 / 0.9);
+}
+
+.ov-info {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.ov-title {
+  font-size: 1.06rem;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+.ov-artist {
+  font-size: 0.86rem;
+  color: var(--ov-fg-dim);
+  line-height: 1.25;
+}
+
+.ov-requester {
+  margin-top: 3px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ov-accent);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ov-requester::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* -------------------------------------------------------------- Fortschritt */
+
+.ov-progress {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.ov-progress__track {
+  height: 3px;
+  border-radius: 99px;
+  background: color-mix(in oklab, var(--ov-fg) 18%, transparent);
+  overflow: hidden;
+}
+
+.ov-progress__bar {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--ov-accent);
+  transform-origin: left center;
+  /* Skaliert statt width zu animieren -> laeuft im Compositor. */
+  transform: scaleX(var(--ov-progress, 0));
+  transition: transform 220ms linear;
+}
+
+.ov-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.7rem;
+  color: var(--ov-fg-dim);
+}
+
+/* ------------------------------------------------------------------- Bar --- */
+
+.ov-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 680px;
+  padding: 8px 14px 8px 8px;
+  border: 1px solid var(--ov-line);
+  border-radius: 99px;
+  background: var(--ov-bg);
+  backdrop-filter: blur(var(--ov-blur));
+  animation: ov-enter 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ov-bar .ov-art {
+  width: 34px;
+  height: 34px;
+  border-radius: 99px;
+}
+
+.ov-bar__text {
+  min-width: 0;
+  font-size: 0.9rem;
+}
+
+.ov-bar__ring {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--ov-accent) calc(var(--ov-progress, 0) * 360deg),
+    color-mix(in oklab, var(--ov-fg) 16%, transparent) 0
+  );
+  mask: radial-gradient(circle, transparent 58%, black 60%);
+}
+
+/* ------------------------------------------------------------------ Text --- */
+
+.ov-text {
+  font-size: 1.5rem;
+  font-weight: 660;
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 14px oklch(0% 0 0 / 0.7);
+  animation: ov-enter 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ov-text small {
+  display: block;
+  font-size: 0.62em;
+  font-weight: 500;
+  color: var(--ov-accent);
+}
+
+/* ----------------------------------------------------------------- Queue --- */
+
+.ov-queue {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 360px);
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.ov-queue__item {
+  display: grid;
+  grid-template-columns: 1.3rem 1fr;
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 10px;
+  border: 1px solid var(--ov-line);
+  border-radius: 11px;
+  background: var(--ov-bg);
+  backdrop-filter: blur(var(--ov-blur));
+  font-size: 0.8rem;
+  animation: ov-enter 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ov-queue__num {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.7rem;
+  color: var(--ov-accent);
+  font-weight: 700;
+}
+
+.ov-queue__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ov-queue__who {
+  color: var(--ov-fg-dim);
+}
+
+/* -------------------------------------------------------------- Marquee ---- */
+
+.ov-clip {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ov-clip > span {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+.ov-clip[data-scroll='1'] > span {
+  max-width: none;
+  text-overflow: clip;
+  padding-right: 2.5rem;
+  animation: ov-marquee var(--ov-marquee-duration, 12s) linear infinite;
+}
+
+/* ----------------------------------------------------------------- Idle ---- */
+
+.ov-idle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 15px;
+  border: 1px solid var(--ov-line);
+  border-radius: 99px;
+  background: var(--ov-bg);
+  backdrop-filter: blur(var(--ov-blur));
+  font-size: 0.84rem;
+  color: var(--ov-fg-dim);
+}
+
+.ov-idle__pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ov-accent);
+  animation: ov-pulse 2.4s ease-in-out infinite;
+}
+
+.ov-hidden {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------- Keyframes --- */
+
+@keyframes ov-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ov-marquee {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes ov-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-card,
+  .ov-bar,
+  .ov-text,
+  .ov-queue__item {
+    animation: none !important;
+  }
+  .ov-clip[data-scroll='1'] > span {
+    animation: none !important;
+    max-width: 100%;
+    text-overflow: ellipsis;
+  }
+}

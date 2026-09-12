@@ -1,0 +1,350 @@
+import 'server-only';
+
+import type { Chatter } from '@/lib/bot/context';
+import type { Translator } from '@/lib/bot/messages';
+import {
+  effectiveRequestLimit,
+  isModerator,
+  meetsMinRole,
+  roleLabelKey,
+} from '@/lib/bot/permissions';
+import { findBlocks, listWordBlocks } from '@/lib/db/misc';
+import { enqueue, listPending, readNowPlaying, setStatus } from '@/lib/db/queue';
+import type { ChannelRow, RequestSource, SettingsRow } from '@/lib/db/types';
+import { syncChannel } from '@/lib/player/sync';
+import {
+  addToPlaylist,
+  addToQueue,
+  getTrack,
+  isNoActiveDevice,
+  isPremiumRequired,
+  searchTracks,
+  toTrackSummary,
+  type SpotifyTrack,
+  type TrackSummary,
+} from '@/lib/spotify/api';
+import { buildSearchQuery, describeEntity, parseTrackRef } from '@/lib/spotify/parse';
+import { errorMessage, log } from '@/lib/util/log';
+import { formatDuration, formatWait, normalizeForCompare, sanitizeChatInput } from '@/lib/util/misc';
+
+export type AddRequestInput = {
+  channel: ChannelRow;
+  settings: SettingsRow;
+  chatter: Chatter;
+  /** Rohtext hinter `!sr` (Suchbegriff oder Spotify-Link). */
+  input: string;
+  source: RequestSource;
+  /** Hoehere Zahl = weiter vorne (Channel Points, Dashboard). */
+  priority?: number;
+  tr: Translator;
+};
+
+export type AddRequestOutcome = {
+  accepted: boolean;
+  reply: string | null;
+  itemId: string | null;
+};
+
+function reject(reply: string): AddRequestOutcome {
+  return { accepted: false, reply, itemId: null };
+}
+
+/** Waehlt das erste Suchergebnis, das wirklich abspielbar ist. */
+function pickPlayable(tracks: SpotifyTrack[]): SpotifyTrack | null {
+  for (const track of tracks) {
+    if (track.id && track.is_playable !== false) return track;
+  }
+  return tracks.find((track) => Boolean(track.id)) ?? null;
+}
+
+/**
+ * Kompletter Weg eines Song-Requests: Rechte -> Auflösung -> Filter -> Queue.
+ *
+ * Wird von `!sr`, von Channel-Points-Einlösungen und aus dem Dashboard
+ * benutzt, damit alle Wege dieselben Regeln sehen.
+ */
+export async function addRequest(request: AddRequestInput): Promise<AddRequestOutcome> {
+  const { channel, settings, chatter, tr } = request;
+  const mod = isModerator(chatter.flags);
+  const prefix = settings.command_prefix;
+
+  // --- 1) Grundsaetzliche Verfuegbarkeit ---------------------------------
+  if (!settings.enabled && !mod) return reject(tr('sr.disabled'));
+
+  if (!channel.spotify_refresh_token_enc) {
+    return reject(tr('sr.no_spotify', { broadcaster: channel.twitch_login }));
+  }
+
+  if (!settings.offline_requests && !channel.is_live && !mod) {
+    return reject(tr('sr.not_live'));
+  }
+
+  if (!mod && !meetsMinRole(chatter.flags, settings.min_role)) {
+    return reject(tr('sr.no_permission', { role: tr(roleLabelKey(settings.min_role)) }));
+  }
+
+  // --- 2) Gesperrte Zuschauer -------------------------------------------
+  if (chatter.id && !mod) {
+    const userBlocks = await findBlocks(channel.id, {
+      userId: chatter.id,
+      userLogin: chatter.login,
+    });
+    if (userBlocks.some((block) => block.kind === 'user')) {
+      return reject(tr('sr.blocked_user', { user: chatter.login }));
+    }
+  }
+
+  // --- 3) Track auflösen -------------------------------------------------
+  const raw = sanitizeChatInput(request.input);
+  if (raw.length === 0) return reject(tr('sr.usage', { prefix }));
+
+  const ref = parseTrackRef(raw);
+  if (ref.kind === 'empty') return reject(tr('sr.usage', { prefix }));
+  if (ref.kind === 'unsupported') {
+    return reject(tr('sr.unsupported_link', { entity: describeEntity(ref.entity) }));
+  }
+
+  let track: SpotifyTrack | null = null;
+
+  if (ref.kind === 'track') {
+    const result = await getTrack(channel, ref.id);
+    if (!result.ok) {
+      if (isPremiumRequired(result.error)) return reject(tr('sr.premium_required'));
+      log.warn('request.track.failed', { channelId: channel.id, error: result.error.message });
+      return reject(tr('sr.not_found', { query: raw }));
+    }
+    track = result.value;
+  } else {
+    const result = await searchTracks(channel, buildSearchQuery(ref.text));
+    if (!result.ok) {
+      log.warn('request.search.failed', { channelId: channel.id, error: result.error.message });
+      return reject(tr('sr.error'));
+    }
+
+    track = pickPlayable(result.value);
+    if (!track) {
+      // Zweiter Versuch als reine Volltextsuche - hilft bei Tippfehlern in
+      // der "Artist - Titel"-Erkennung.
+      const fallback = await searchTracks(channel, ref.text);
+      track = fallback.ok ? pickPlayable(fallback.value) : null;
+    }
+    if (!track) return reject(tr('sr.not_found', { query: ref.text }));
+  }
+
+  const summary = toTrackSummary(track);
+  if (!summary) return reject(tr('sr.not_found', { query: raw }));
+
+  if (track.is_playable === false) {
+    return reject(tr('sr.not_playable', { title: summary.name }));
+  }
+
+  // --- 4) Inhaltliche Filter --------------------------------------------
+  const filterReply = await applyContentFilters(channel.id, settings, summary, mod, tr);
+  if (filterReply) return reject(filterReply);
+
+  // --- 5) Einreihen (atomar, inkl. Limits) ------------------------------
+  const limit = effectiveRequestLimit(
+    chatter.flags,
+    settings.max_requests_per_user,
+    settings.sub_bonus_requests,
+  );
+
+  let outcome;
+  try {
+    outcome = await enqueue({
+      channelId: channel.id,
+      trackId: summary.id,
+      trackUri: summary.uri,
+      trackName: summary.name,
+      artistNames: summary.artistNames,
+      albumName: summary.albumName,
+      albumImageUrl: summary.albumImageUrl,
+      durationMs: summary.durationMs,
+      explicit: summary.explicit,
+      requestedById: chatter.id,
+      requestedByName: chatter.displayName || chatter.login,
+      source: request.source,
+      priority: request.priority ?? 0,
+      maxPerUser: limit,
+      maxQueue: settings.max_queue_length,
+      cooldownSeconds: settings.cooldown_seconds,
+      duplicateWindowMinutes: settings.duplicate_window_minutes,
+      bypassLimits: mod,
+    });
+  } catch (error) {
+    log.error('request.enqueue.failed', { channelId: channel.id, error: errorMessage(error) });
+    return reject(tr('sr.error'));
+  }
+
+  switch (outcome.result) {
+    case 'duplicate':
+      return reject(tr('sr.duplicate', { title: summary.name }));
+    case 'queue_full':
+      return reject(tr('sr.queue_full', { limit: outcome.detail ?? '' }));
+    case 'user_limit':
+      return reject(
+        tr('sr.user_limit', { user: chatter.login, limit: outcome.detail ?? String(limit) }),
+      );
+    case 'cooldown':
+      return reject(tr('sr.cooldown', { user: chatter.login, seconds: outcome.detail ?? '' }));
+    case 'ok':
+      break;
+  }
+
+  const itemId = outcome.item_id;
+  const position = outcome.queue_position ?? 1;
+
+  // --- 6) Optional: Archiv-Playlist -------------------------------------
+  if (settings.archive_playlist_id) {
+    const archived = await addToPlaylist(channel, settings.archive_playlist_id, summary.uri);
+    if (!archived.ok) {
+      log.warn('request.archive.failed', {
+        channelId: channel.id,
+        error: archived.error.message,
+      });
+    }
+  }
+
+  // --- 7) An Spotify weitergeben ----------------------------------------
+  if (settings.queue_mode === 'direct' && itemId) {
+    const pushed = await addToQueue(channel, summary.uri);
+    if (pushed.ok) {
+      await setStatus(itemId, 'pushed', null);
+    } else if (isNoActiveDevice(pushed.error)) {
+      return {
+        accepted: true,
+        itemId,
+        reply: tr('sr.no_device', { broadcaster: channel.twitch_login }),
+      };
+    } else if (isPremiumRequired(pushed.error)) {
+      return { accepted: true, itemId, reply: tr('sr.premium_required') };
+    }
+  } else if (position === 1) {
+    // Queue war leer: sofort synchronisieren, damit der Song direkt anlaeuft
+    // und nicht erst beim naechsten Overlay-Herzschlag.
+    try {
+      await syncChannel(channel, { force: true, settings });
+    } catch (error) {
+      log.warn('request.sync.failed', { channelId: channel.id, error: errorMessage(error) });
+    }
+  }
+
+  // --- 8) Antwort bauen --------------------------------------------------
+  const reply = await buildAddedReply({
+    channel,
+    itemId,
+    position,
+    summary,
+    chatter,
+    tr,
+    lang: settings.language,
+  });
+
+  log.info('request.accepted', {
+    channelId: channel.id,
+    itemId,
+    position,
+    source: request.source,
+  });
+
+  return { accepted: true, reply, itemId };
+}
+
+/** Sperrliste + Laenge + Explicit. Gibt die Absage zurueck oder `null`. */
+async function applyContentFilters(
+  channelId: string,
+  settings: SettingsRow,
+  summary: TrackSummary,
+  mod: boolean,
+  tr: Translator,
+): Promise<string | null> {
+  if (mod) return null;
+
+  const seconds = Math.round(summary.durationMs / 1000);
+  if (settings.max_song_seconds > 0 && seconds > settings.max_song_seconds) {
+    return tr('sr.too_long', {
+      title: summary.name,
+      length: formatDuration(summary.durationMs),
+      max: formatDuration(settings.max_song_seconds * 1000),
+    });
+  }
+  if (settings.min_song_seconds > 0 && seconds < settings.min_song_seconds) {
+    return tr('sr.too_short', {
+      title: summary.name,
+      length: formatDuration(summary.durationMs),
+      min: formatDuration(settings.min_song_seconds * 1000),
+    });
+  }
+  if (!settings.allow_explicit && summary.explicit) {
+    return tr('sr.explicit_blocked', { title: summary.name });
+  }
+
+  const blocks = await findBlocks(channelId, {
+    trackId: summary.id,
+    artistIds: summary.artistIds,
+  });
+
+  if (blocks.some((block) => block.kind === 'track')) {
+    return tr('sr.blocked_track', { title: summary.name });
+  }
+  const blockedArtist = blocks.find((block) => block.kind === 'artist');
+  if (blockedArtist) {
+    return tr('sr.blocked_artist', { artist: blockedArtist.label ?? summary.artistNames });
+  }
+
+  const words = await listWordBlocks(channelId);
+  if (words.length > 0) {
+    const haystack = normalizeForCompare(`${summary.name} ${summary.artistNames}`);
+    const hit = words.find((word) => haystack.includes(normalizeForCompare(word)));
+    if (hit) return tr('sr.blocked_track', { title: summary.name });
+  }
+
+  return null;
+}
+
+/** Bestaetigung inkl. Position und geschaetzter Wartezeit. */
+async function buildAddedReply(input: {
+  channel: ChannelRow;
+  itemId: string | null;
+  position: number;
+  summary: TrackSummary;
+  chatter: Chatter;
+  tr: Translator;
+  lang: 'de' | 'en';
+}): Promise<string> {
+  const { channel, itemId, position, summary, chatter, tr, lang } = input;
+
+  if (position <= 1) {
+    return tr('sr.added_next', {
+      title: summary.name,
+      artist: summary.artistNames,
+      user: chatter.displayName || chatter.login,
+    });
+  }
+
+  let waitMs = 0;
+  try {
+    const [pending, snapshot] = await Promise.all([
+      listPending(channel.id, 60),
+      readNowPlaying(channel.id),
+    ]);
+
+    const index = itemId ? pending.findIndex((entry) => entry.id === itemId) : position - 1;
+    const ahead = index >= 0 ? pending.slice(0, index) : pending.slice(0, position - 1);
+    waitMs = ahead.reduce((total, entry) => total + entry.duration_ms, 0);
+
+    if (snapshot?.is_playing && snapshot.duration_ms) {
+      waitMs += Math.max(0, snapshot.duration_ms - (snapshot.progress_ms ?? 0));
+    }
+  } catch {
+    waitMs = 0;
+  }
+
+  return tr('sr.added', {
+    title: summary.name,
+    artist: summary.artistNames,
+    position,
+    wait: formatWait(waitMs, lang),
+    user: chatter.displayName || chatter.login,
+  });
+}

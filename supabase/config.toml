@@ -1,0 +1,5 @@
+# Minimal-Config fuer die Supabase CLI (`supabase link` + `supabase db push`).
+project_id = "songpilot"
+
+[db]
+major_version = 17

@@ -1,0 +1,185 @@
+import 'server-only';
+
+import type { Chatter } from '@/lib/bot/context';
+import { normalizeLang, translator } from '@/lib/bot/messages';
+import { flagsFromBadges } from '@/lib/bot/permissions';
+import { addRequest } from '@/lib/bot/request';
+import { dispatchMessage } from '@/lib/bot/router';
+import { findChannelByTwitchUserId, getSettings, updateChannel } from '@/lib/db/channels';
+import { clearQueue } from '@/lib/db/queue';
+import { replyInChat } from '@/lib/twitch/chat';
+import { resolveRedemption } from '@/lib/twitch/helix';
+import { getChannelTwitchToken } from '@/lib/twitch/tokens';
+import { errorMessage, log } from '@/lib/util/log';
+
+// ---------------------------------------------------------------------------
+// channel.chat.message
+// ---------------------------------------------------------------------------
+
+export type ChatMessageEvent = {
+  broadcaster_user_id: string;
+  chatter_user_id: string;
+  chatter_user_login: string;
+  chatter_user_name: string;
+  message_id: string;
+  message: { text: string };
+  badges?: { set_id: string; id: string }[];
+  message_type?: string;
+  channel_points_custom_reward_id?: string | null;
+};
+
+export async function handleChatMessage(event: ChatMessageEvent): Promise<void> {
+  const channel = await findChannelByTwitchUserId(event.broadcaster_user_id);
+  if (!channel) return;
+
+  const settings = await getSettings(channel.id);
+
+  // Eine Echo-Schleife ist konstruktionsbedingt unmoeglich: der Router
+  // reagiert nur auf Nachrichten, die mit dem Command-Prefix beginnen, und
+  // keine unserer Antworten faengt damit an.
+
+  const chatter: Chatter = {
+    id: event.chatter_user_id,
+    login: event.chatter_user_login,
+    displayName: event.chatter_user_name || event.chatter_user_login,
+    flags: flagsFromBadges(event.badges, event.broadcaster_user_id, event.chatter_user_id),
+  };
+
+  await dispatchMessage({
+    channel,
+    settings,
+    chatter,
+    message: event.message.text,
+    messageId: event.message_id,
+    source: 'chat',
+  });
+}
+
+// ---------------------------------------------------------------------------
+// channel.channel_points_custom_reward_redemption.add
+// ---------------------------------------------------------------------------
+
+export type RedemptionEvent = {
+  id: string;
+  broadcaster_user_id: string;
+  user_id: string;
+  user_login: string;
+  user_name: string;
+  user_input: string;
+  reward: { id: string; title: string; cost: number };
+};
+
+/**
+ * Channel-Points-Einloesung als Song-Request.
+ *
+ * Der Wunsch bekommt Prioritaet 10 (vor normalen Chat-Requests) und umgeht
+ * Cooldown sowie Pro-Nutzer-Limit - dafuer hat der Zuschauer bezahlt.
+ * Klappt es nicht, werden die Punkte per CANCELED zurueckgegeben.
+ */
+export async function handleRedemption(event: RedemptionEvent): Promise<void> {
+  const channel = await findChannelByTwitchUserId(event.broadcaster_user_id);
+  if (!channel) return;
+
+  const settings = await getSettings(channel.id);
+  if (!settings.channel_points_enabled) return;
+
+  if (settings.channel_points_reward_id && settings.channel_points_reward_id !== event.reward.id) {
+    return;
+  }
+
+  const tr = translator(normalizeLang(settings.language));
+
+  const chatter: Chatter = {
+    id: event.user_id,
+    login: event.user_login,
+    displayName: event.user_name || event.user_login,
+    flags: {
+      isBroadcaster: false,
+      isModerator: false,
+      isVip: false,
+      // Bezahlt ist bezahlt: Limits werden hier ohnehin umgangen.
+      isSubscriber: true,
+      isFollower: true,
+    },
+  };
+
+  const outcome = await addRequest({
+    channel,
+    settings,
+    chatter,
+    input: event.user_input ?? '',
+    source: 'channel_points',
+    priority: 10,
+    tr,
+  });
+
+  if (outcome.reply) {
+    await replyInChat(channel, settings, outcome.reply, null);
+  }
+
+  // Punkte zurueckgeben, wenn der Wunsch nicht angenommen wurde.
+  const token = await getChannelTwitchToken(channel);
+  if (token.ok) {
+    try {
+      await resolveRedemption({
+        token: token.value,
+        broadcasterId: channel.twitch_user_id,
+        rewardId: event.reward.id,
+        redemptionId: event.id,
+        status: outcome.accepted ? 'FULFILLED' : 'CANCELED',
+      });
+    } catch (error) {
+      log.warn('events.redemption.resolve.failed', {
+        channelId: channel.id,
+        error: errorMessage(error),
+      });
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// stream.online / stream.offline
+// ---------------------------------------------------------------------------
+
+export async function handleStreamStatus(
+  broadcasterUserId: string,
+  live: boolean,
+): Promise<void> {
+  const channel = await findChannelByTwitchUserId(broadcasterUserId);
+  if (!channel) return;
+
+  await updateChannel(channel.id, { is_live: live });
+
+  if (!live) {
+    // Nur aufraeumen, wenn der Streamer Requests bewusst an den Stream
+    // gebunden hat. Wer offline Wuensche erlaubt, will die Queue behalten.
+    const settings = await getSettings(channel.id);
+    const removed = settings.offline_requests
+      ? 0
+      : await clearQueue(channel.id, 'stream_offline');
+
+    log.info('events.stream.offline', { channelId: channel.id, removed });
+  } else {
+    log.info('events.stream.online', { channelId: channel.id });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// revocation
+// ---------------------------------------------------------------------------
+
+export async function handleRevocation(
+  broadcasterUserId: string,
+  subscriptionType: string,
+  status: string,
+): Promise<void> {
+  const channel = await findChannelByTwitchUserId(broadcasterUserId);
+  if (!channel) return;
+
+  await updateChannel(channel.id, {
+    eventsub_ready: false,
+    eventsub_error: `Twitch hat "${subscriptionType}" widerrufen (${status}). Bitte im Dashboard neu verbinden.`,
+  });
+
+  log.warn('events.revoked', { channelId: channel.id, subscriptionType, status });
+}

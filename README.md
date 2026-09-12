@@ -1,0 +1,173 @@
+# 🎧 SongPilot
+
+**Twitch-Song-Requests, die direkt in deiner Spotify-Queue landen** – mit OBS-Overlay,
+Dashboard, Limits, Channel-Points-Integration und Mehrbenutzer-Betrieb.
+Läuft komplett serverless auf **Vercel + Supabase**.
+
+```
+Zuschauer                Twitch                  SongPilot (Vercel)         Spotify
+─────────                ──────                  ──────────────────         ───────
+!sr daft punk   ──▶  EventSub-Webhook  ──▶  Prefix-Filter
+                                              ├─ Rechte & Limits (Postgres)
+                                              ├─ Track suchen  ──────────▶  /v1/search
+                                              ├─ in eigene Queue schreiben
+                                              └─ Antwort in den Chat ◀──── Helix Chat API
+
+OBS-Overlay     ──▶  /api/overlay/<token>/state
+                       ├─ Spotify-Zustand (gecacht)  ──────────────────▶  /v1/me/player
+                       └─ nächsten Song übergeben, kurz vor Songende ──▶  /v1/me/player/queue
+```
+
+---
+
+## Was drin ist
+
+### Chat
+| Befehl | Wer | Wirkung |
+|--------|-----|---------|
+| `!sr <song>` | alle* | Song wünschen – Suchbegriff, `Artist - Titel` oder Spotify-Link |
+| `!song` | alle | Was läuft gerade (mit Wunsch-von-Name) |
+| `!queue` | alle | Die nächsten Songs |
+| `!mysongs` | alle | Eigene Wünsche mit Position |
+| `!wrongsong` | alle | Letzten eigenen Wunsch zurücknehmen |
+| `!lastsong` | alle | Was lief davor |
+| `!voteskip` | alle | Gemeinsam überspringen |
+| `!skip` | Mods | Sofort überspringen |
+| `!play` / `!pause` | Mods | Wiedergabe steuern |
+| `!volume <0-100>` | Mods | Lautstärke (standardmäßig aus) |
+| `!sron` / `!sroff` / `!srtoggle` | Mods | Requests an/aus |
+| `!clearqueue` | Mods | Queue leeren |
+| `!srblock` / `!srunblock` | Mods | Songs, Artists, Zuschauer, Worte sperren |
+| `!srlimit <key> <n>` | Mods | Limits live ändern |
+| `!srhelp` | alle | Kurzhilfe passend zur Rolle |
+
+\* konfigurierbar: alle / nur Subs / nur VIPs+Mods / nur Mods
+
+Alle Befehle haben Aliase (`!sr` = `!songrequest` = `!songwunsch` …), der Prefix ist
+pro Kanal einstellbar, und die Antworten gibt es auf **Deutsch oder Englisch**.
+
+### Overlay für OBS
+Vier Layouts (`card`, `bar`, `text`, `queue`), vier Looks (`glass`, `dark`, `light`, `neon`),
+frei wählbare Akzentfarbe, Cover, Fortschrittsbalken, „Wunsch von @…“, optionale
+Vorschau der nächsten Songs, Auto-Ausblenden bei Stille. Alles über Query-Parameter
+oder den Konfigurator im Dashboard – inklusive Live-Vorschau.
+
+### Dashboard
+Aktueller Song mit Skip/Play/Pause, Live-Queue mit Entfernen und Vorziehen,
+manuelles Einreihen, alle Regeln als Formular, Sperrliste, 30-Tage-Statistik
+(Top-Wünscher, Top-Songs, gespielte Minuten), Verbindungsstatus und Overlay-Konfigurator.
+
+### Schutz gegen Chaos
+Cooldown · Requests pro Zuschauer · Sub-/VIP-Bonus · max. Queue-Länge ·
+min./max. Songlänge · Duplikat-Sperre mit Zeitfenster · Explicit-Filter ·
+Regionsprüfung · Sperrlisten für Songs, Artists, Zuschauer und Worte ·
+nur-live-Modus · Vote-Skip mit Schwelle.
+
+### Mehrbenutzer
+Ein Deployment, beliebig viele Streamer. Jeder Kanal hat eigene Einstellungen,
+eigenes Overlay-Token und eigene Spotify-Verbindung. Alle OAuth-Tokens liegen
+**AES-256-GCM-verschlüsselt** in Supabase, RLS ist überall aktiv und ohne Policies
+(Deny-by-default) – nur der Server kommt an die Daten.
+
+---
+
+## Schnellstart
+
+```bash
+# 1. Abhängigkeiten
+npm install
+
+# 2. Secrets erzeugen und in .env.local eintragen
+cp .env.example .env.local
+npm run secrets
+
+# 3. Datenbank aufsetzen (Supabase-Projekt anlegen, dann)
+npx supabase link --project-ref <dein-ref>
+npm run db:push
+
+# 4. Lokal starten
+npm run dev
+```
+
+Twitch- und Spotify-App anlegen, Schlüssel eintragen: **[docs/SETUP.md](docs/SETUP.md)**
+Deployment auf Vercel: **[docs/DEPLOY.md](docs/DEPLOY.md)**
+
+### Voraussetzungen
+- Node 20+
+- **Spotify Premium** (die Wiedergabesteuerung der Spotify-API verlangt das)
+- Supabase-Projekt (kostenlos reicht)
+- Vercel-Account (Hobby reicht, siehe Cron-Hinweis in DEPLOY.md)
+
+---
+
+## Projektstruktur
+
+```
+src/
+├── app/
+│   ├── page.tsx                  Landing
+│   ├── login/                    Twitch-Login
+│   ├── dashboard/                Dashboard + Server Actions
+│   ├── overlay/[token]/          OBS-Overlay (Client-Komponente + eigenes CSS)
+│   └── api/
+│       ├── auth/twitch|spotify/  OAuth-Flows
+│       ├── twitch/eventsub/      Chat- und Channel-Points-Webhook
+│       ├── overlay/[token]/state Overlay-Daten + Player-Herzschlag
+│       ├── bot/                  Schnittstelle für den optionalen IRC-Worker
+│       ├── cron/sync             Minuten-Cron als doppelter Boden
+│       └── health                Konfigurationscheck ohne Secrets
+├── lib/
+│   ├── bot/                      Command-Router, Rechte, Request-Pipeline, i18n
+│   ├── twitch/                   OAuth, Helix, EventSub, Signaturprüfung
+│   ├── spotify/                  OAuth, API, Link-Parser
+│   ├── player/                   Sync, Übergabe an Spotify, Steuerung
+│   ├── db/                       Repositories über Supabase
+│   ├── overlay/                  Query-Parameter-Validierung
+│   └── util/                     HTTP, Logging, Result, Formatierung
+├── middleware.ts                 nonce-CSP + Zugangsschutz
+supabase/migrations/              Schema, Funktionen, RLS
+worker/                           optionaler IRC-Reader (siehe worker/README.md)
+tests/                            152 Tests, inkl. echtem Postgres via PGlite
+docs/                             Setup, Deployment, Architektur, OBS, Befehle
+```
+
+---
+
+## Qualität
+
+```bash
+npm run typecheck   # tsc --noEmit
+npm run lint        # eslint
+npm test            # 152 Tests (117 Unit + 35 Postgres-Integration)
+npm run build       # Produktionsbuild
+```
+
+Die Datenbanktests laufen gegen **echtes Postgres 17** (PGlite als WASM-Build) –
+ohne Docker und ohne Supabase-Projekt. Genau dieser Test hat aufgedeckt, dass
+`position` in Postgres ein reserviertes Wort ist und als Spaltenname in
+`RETURNS TABLE` nicht erlaubt ist.
+
+---
+
+## Warum das so gebaut ist
+
+Zwei Entscheidungen erklären fast das ganze Design – Details in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md):
+
+1. **Chat über EventSub-Webhooks statt Dauer-IRC-Verbindung.**
+   Serverless kann keine offene Socket-Verbindung halten. Twitch schickt
+   Chat-Nachrichten stattdessen per HTTP – damit läuft der Bot ohne eigenen Server.
+   Für sehr große Kanäle liegt ein optionaler IRC-Worker bei.
+
+2. **Die Queue liegt bei uns, nicht bei Spotify.**
+   Die Spotify-API kann nichts aus der eigenen Queue entfernen oder umsortieren.
+   SongPilot hält die Reihenfolge in Postgres und übergibt immer nur genau einen
+   Song kurz vor Ende des laufenden Tracks. Deshalb funktionieren `!wrongsong`,
+   Vorziehen und `!clearqueue` wirklich – und nicht nur in der Anzeige.
+
+---
+
+## Lizenz & Hinweis
+
+Kein offizielles Produkt von Twitch oder Spotify.
+Spotify-Wiedergabesteuerung erfordert ein Premium-Konto.

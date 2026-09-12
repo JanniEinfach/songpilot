@@ -1,0 +1,192 @@
+/**
+ * Chat-Antworten in Deutsch und Englisch.
+ * Pro Kanal umschaltbar (channel_settings.language).
+ *
+ * Platzhalter im Format {name} werden von `t()` ersetzt.
+ */
+export type Lang = 'de' | 'en';
+
+const de = {
+  'sr.usage': 'So gehts: {prefix}sr <Songname oder Spotify-Link> – z. B. {prefix}sr Daft Punk - One More Time',
+  'sr.disabled': 'Song-Requests sind gerade aus. 🚫',
+  'sr.no_spotify': 'Spotify ist noch nicht verbunden – @{broadcaster} muss das im Dashboard erledigen.',
+  'sr.not_live': 'Song-Requests gibts nur im Live-Stream. 😴',
+  'sr.no_permission': 'Song-Requests sind aktuell nur für {role} freigegeben.',
+  'sr.cooldown': '@{user}, noch {seconds}s Cooldown. ⏳',
+  'sr.user_limit': '@{user}, du hast schon {limit} Song(s) in der Queue. Warte bis einer läuft. 🙂',
+  'sr.queue_full': 'Die Queue ist voll ({limit} Songs). Später nochmal probieren!',
+  'sr.duplicate': '"{title}" lief gerade erst oder liegt schon in der Queue. 🔁',
+  'sr.too_long': '"{title}" ist {length} lang – erlaubt sind max. {max}. ✂️',
+  'sr.too_short': '"{title}" ist zu kurz ({length}), min. {min}. ',
+  'sr.explicit_blocked': '"{title}" ist als Explicit markiert und hier nicht erlaubt. 🔞',
+  'sr.blocked_track': '"{title}" steht auf der Sperrliste. 🚫',
+  'sr.blocked_artist': '{artist} steht auf der Sperrliste. 🚫',
+  'sr.blocked_user': '@{user}, du darfst hier keine Songs wünschen.',
+  'sr.not_found': 'Nichts gefunden für "{query}". Versuch es mit "Artist - Titel" oder einem Spotify-Link.',
+  'sr.unsupported_link': '{entity}-Links gehen nicht, ich brauche einen einzelnen Track. 🎵',
+  'sr.not_playable': '"{title}" ist in dieser Region nicht abspielbar. 🌍',
+  'sr.added': '✅ "{title}" – {artist} ist auf Platz {position} (ca. {wait}). [@{user}]',
+  'sr.added_next': '✅ "{title}" – {artist} läuft als nächstes! [@{user}]',
+  'sr.no_device': 'Auf keinem Gerät läuft Spotify – @{broadcaster}, bitte Spotify starten. 🔌',
+  'sr.premium_required': 'Für Song-Requests braucht der Kanal Spotify Premium. 💸',
+  'sr.error': 'Da ist etwas schiefgelaufen. Bitte nochmal probieren.',
+
+  'np.playing': '🎧 Läuft: "{title}" – {artist} ({elapsed}/{duration}){requester}',
+  'np.requested_by': ' · Wunsch von @{user}',
+  'np.nothing': 'Gerade läuft nichts. 🔇',
+  'np.last': '⏮ Davor lief: "{title}" – {artist}',
+
+  'queue.empty': 'Die Queue ist leer – her mit euren Wünschen! {prefix}sr <Song>',
+  'queue.list': '📋 Als nächstes: {items}',
+  'queue.more': ' (+{count} weitere)',
+
+  'mysongs.none': '@{user}, du hast gerade keinen Song in der Queue.',
+  'mysongs.list': '@{user}, deine Songs: {items}',
+
+  'remove.done': '🗑 "{title}" wurde aus der Queue geworfen.',
+  'remove.none': '@{user}, du hast keinen Song in der Queue, den ich entfernen könnte.',
+
+  'skip.done': '⏭ "{title}" übersprungen.',
+  'skip.nothing': 'Es läuft nichts, was ich skippen könnte.',
+  'skip.vote': '🗳 Skip-Votes: {votes}/{needed} für "{title}".',
+  'skip.vote_done': '⏭ Genug Votes – "{title}" übersprungen!',
+  'skip.disabled': 'Vote-Skip ist deaktiviert.',
+  'skip.own_only': 'Nur Mods können fremde Songs skippen.',
+
+  'clear.done': '🧹 {count} Song(s) aus der Queue entfernt.',
+  'toggle.on': '✅ Song-Requests sind jetzt AN.',
+  'toggle.off': '🚫 Song-Requests sind jetzt AUS.',
+
+  'volume.done': '🔊 Lautstärke auf {percent}%.',
+  'volume.disabled': 'Der Lautstärke-Command ist deaktiviert.',
+  'volume.usage': 'So gehts: {prefix}volume <0-100>',
+
+  'play.done': '▶ Weiter gehts.',
+  'pause.done': '⏸ Pausiert.',
+
+  'block.added': '🚫 "{value}" zur Sperrliste hinzugefügt.',
+  'block.removed': '✅ "{value}" von der Sperrliste entfernt.',
+  'block.usage': 'So gehts: {prefix}srblock song|artist|user <Wert>',
+  'block.none': '"{value}" stand nicht auf der Sperrliste.',
+
+  'limit.done': '⚙ Limit gesetzt: {key} = {value}.',
+  'limit.usage': 'So gehts: {prefix}srlimit user|queue|cooldown|length <Zahl>',
+
+  'help.viewer': '🎵 {prefix}sr <Song> · {prefix}song · {prefix}queue · {prefix}mysongs · {prefix}wrongsong{voteskip}',
+  'help.mod': '🛠 Mods: {prefix}skip · {prefix}sron/{prefix}sroff · {prefix}clearqueue · {prefix}srblock · {prefix}srlimit',
+
+  'generic.no_permission': 'Dafür fehlen dir die Rechte. 🔒',
+  'generic.unknown': 'Unbekannter Befehl. Probier {prefix}srhelp',
+
+  'role.viewer': 'alle',
+  'role.follower': 'Follower',
+  'role.subscriber': 'Subs',
+  'role.vip': 'VIPs',
+  'role.moderator': 'Mods',
+} as const;
+
+export type MessageKey = keyof typeof de;
+
+const en: Record<MessageKey, string> = {
+  'sr.usage': 'Usage: {prefix}sr <song name or Spotify link> – e.g. {prefix}sr Daft Punk - One More Time',
+  'sr.disabled': 'Song requests are currently off. 🚫',
+  'sr.no_spotify': 'Spotify is not connected yet – @{broadcaster} needs to link it in the dashboard.',
+  'sr.not_live': 'Song requests only work while live. 😴',
+  'sr.no_permission': 'Song requests are limited to {role} right now.',
+  'sr.cooldown': '@{user}, {seconds}s cooldown left. ⏳',
+  'sr.user_limit': '@{user}, you already have {limit} song(s) queued. Wait for one to play. 🙂',
+  'sr.queue_full': 'The queue is full ({limit} songs). Try again later!',
+  'sr.duplicate': '"{title}" just played or is already queued. 🔁',
+  'sr.too_long': '"{title}" is {length} long – max allowed is {max}. ✂️',
+  'sr.too_short': '"{title}" is too short ({length}), min is {min}.',
+  'sr.explicit_blocked': '"{title}" is flagged explicit and not allowed here. 🔞',
+  'sr.blocked_track': '"{title}" is on the block list. 🚫',
+  'sr.blocked_artist': '{artist} is on the block list. 🚫',
+  'sr.blocked_user': '@{user}, you are not allowed to request songs here.',
+  'sr.not_found': 'No results for "{query}". Try "Artist - Title" or a Spotify link.',
+  'sr.unsupported_link': '{entity} links do not work, I need a single track. 🎵',
+  'sr.not_playable': '"{title}" is not playable in this region. 🌍',
+  'sr.added': '✅ "{title}" – {artist} is #{position} in the queue (~{wait}). [@{user}]',
+  'sr.added_next': '✅ "{title}" – {artist} is up next! [@{user}]',
+  'sr.no_device': 'No active Spotify device – @{broadcaster}, please start Spotify. 🔌',
+  'sr.premium_required': 'Song requests need Spotify Premium on the channel. 💸',
+  'sr.error': 'Something went wrong. Please try again.',
+
+  'np.playing': '🎧 Now playing: "{title}" – {artist} ({elapsed}/{duration}){requester}',
+  'np.requested_by': ' · requested by @{user}',
+  'np.nothing': 'Nothing is playing right now. 🔇',
+  'np.last': '⏮ Previously: "{title}" – {artist}',
+
+  'queue.empty': 'The queue is empty – hit me with {prefix}sr <song>',
+  'queue.list': '📋 Up next: {items}',
+  'queue.more': ' (+{count} more)',
+
+  'mysongs.none': '@{user}, you have no songs in the queue.',
+  'mysongs.list': '@{user}, your songs: {items}',
+
+  'remove.done': '🗑 Removed "{title}" from the queue.',
+  'remove.none': '@{user}, nothing of yours in the queue to remove.',
+
+  'skip.done': '⏭ Skipped "{title}".',
+  'skip.nothing': 'Nothing playing that I could skip.',
+  'skip.vote': '🗳 Skip votes: {votes}/{needed} for "{title}".',
+  'skip.vote_done': '⏭ Enough votes – skipped "{title}"!',
+  'skip.disabled': 'Vote skip is disabled.',
+  'skip.own_only': 'Only mods can skip other peoples songs.',
+
+  'clear.done': '🧹 Removed {count} song(s) from the queue.',
+  'toggle.on': '✅ Song requests are now ON.',
+  'toggle.off': '🚫 Song requests are now OFF.',
+
+  'volume.done': '🔊 Volume set to {percent}%.',
+  'volume.disabled': 'The volume command is disabled.',
+  'volume.usage': 'Usage: {prefix}volume <0-100>',
+
+  'play.done': '▶ Resumed.',
+  'pause.done': '⏸ Paused.',
+
+  'block.added': '🚫 Added "{value}" to the block list.',
+  'block.removed': '✅ Removed "{value}" from the block list.',
+  'block.usage': 'Usage: {prefix}srblock song|artist|user <value>',
+  'block.none': '"{value}" was not on the block list.',
+
+  'limit.done': '⚙ Limit updated: {key} = {value}.',
+  'limit.usage': 'Usage: {prefix}srlimit user|queue|cooldown|length <number>',
+
+  'help.viewer': '🎵 {prefix}sr <song> · {prefix}song · {prefix}queue · {prefix}mysongs · {prefix}wrongsong{voteskip}',
+  'help.mod': '🛠 Mods: {prefix}skip · {prefix}sron/{prefix}sroff · {prefix}clearqueue · {prefix}srblock · {prefix}srlimit',
+
+  'generic.no_permission': 'You do not have permission for that. 🔒',
+  'generic.unknown': 'Unknown command. Try {prefix}srhelp',
+
+  'role.viewer': 'everyone',
+  'role.follower': 'followers',
+  'role.subscriber': 'subs',
+  'role.vip': 'VIPs',
+  'role.moderator': 'mods',
+};
+
+const dictionaries: Record<Lang, Record<MessageKey, string>> = { de, en };
+
+export type Vars = Record<string, string | number | undefined>;
+
+/** Uebersetzt und ersetzt Platzhalter. Fehlende Variablen werden geleert. */
+export function t(lang: Lang, key: MessageKey, vars: Vars = {}): string {
+  const template = dictionaries[lang]?.[key] ?? dictionaries.de[key] ?? key;
+
+  return template.replace(/\{(\w+)\}/g, (_match, name: string) => {
+    const value = vars[name];
+    return value === undefined || value === null ? '' : String(value);
+  });
+}
+
+/** Bindet die Sprache einmal, damit Commands nur noch `tr(key, vars)` rufen. */
+export function translator(lang: Lang) {
+  return (key: MessageKey, vars: Vars = {}) => t(lang, key, vars);
+}
+
+export type Translator = ReturnType<typeof translator>;
+
+export function normalizeLang(value: string | null | undefined): Lang {
+  return value === 'en' ? 'en' : 'de';
+}

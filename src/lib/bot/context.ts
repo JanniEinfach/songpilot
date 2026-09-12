@@ -1,0 +1,43 @@
+/** Gemeinsame Typen fuer Command-Verarbeitung (frei von Server-Imports). */
+import type { Translator } from '@/lib/bot/messages';
+import type { ChatterFlags } from '@/lib/bot/permissions';
+import type { ChannelRow, RequestSource, SettingsRow } from '@/lib/db/types';
+
+export type Chatter = {
+  /** Twitch-User-ID; `null` bei Aktionen aus dem Dashboard. */
+  id: string | null;
+  login: string;
+  displayName: string;
+  flags: ChatterFlags;
+};
+
+export type CommandContext = {
+  channel: ChannelRow;
+  settings: SettingsRow;
+  chatter: Chatter;
+  /** Argumente hinter dem Command, an Leerzeichen getrennt. */
+  args: string[];
+  /** Ungetrennter Rest hinter dem Command. */
+  rest: string;
+  /** Twitch-Message-ID, damit wir als Reply antworten koennen. */
+  messageId: string | null;
+  source: RequestSource;
+  tr: Translator;
+};
+
+/** `null` bedeutet: keine Chat-Antwort senden. */
+export type CommandHandler = (ctx: CommandContext) => Promise<string | null>;
+
+export type CommandSpec = {
+  /** Erster Eintrag ist der kanonische Name (fuer die Hilfe). */
+  names: readonly string[];
+  /** Nur Mods und Broadcaster. */
+  modOnly?: boolean;
+  handler: CommandHandler;
+};
+
+export type ParsedCommand = {
+  name: string;
+  args: string[];
+  rest: string;
+};

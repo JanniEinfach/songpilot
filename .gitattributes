@@ -1,0 +1,7 @@
+# Einheitliche Zeilenenden im Repo (LF), egal auf welchem OS gearbeitet wird.
+* text=auto eol=lf
+
+# Binaerdateien nicht anfassen
+*.png binary
+*.jpg binary
+*.ico binary

@@ -1,0 +1,324 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
+
+import { requireChannelOrThrow } from '@/lib/auth';
+import { translator } from '@/lib/bot/messages';
+import { addRequest } from '@/lib/bot/request';
+import { encryptSecret } from '@/lib/crypto';
+import { rotateOverlayToken, updateChannel, updateSettings } from '@/lib/db/channels';
+import { addBlock, removeBlock } from '@/lib/db/misc';
+import { clearQueue, findItem, promote, setStatus } from '@/lib/db/queue';
+import type { BlockKind, SettingsRow } from '@/lib/db/types';
+import { skipCurrent, togglePlayback } from '@/lib/player/controls';
+import { syncChannel } from '@/lib/player/sync';
+import { disconnectSpotify } from '@/lib/spotify/tokens';
+import { ALLOWED_PREFIXES } from '@/lib/twitch/config';
+import { ensureSubscriptions } from '@/lib/twitch/eventsub';
+import { errorMessage, log } from '@/lib/util/log';
+
+const REFRESH_PATH = '/dashboard';
+
+function refresh(): void {
+  revalidatePath(REFRESH_PATH);
+}
+
+function checkbox(form: FormData, name: string): boolean {
+  const value = form.get(name);
+  return value === 'on' || value === 'true' || value === '1';
+}
+
+function text(form: FormData, name: string): string {
+  const value = form.get(name);
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+// ---------------------------------------------------------------------------
+// Queue
+// ---------------------------------------------------------------------------
+
+export async function toggleEnabledAction(form: FormData): Promise<void> {
+  const { channel, settings } = await requireChannelOrThrow();
+  const next = form.get('value') === 'on' ? true : form.get('value') === 'off' ? false : !settings.enabled;
+
+  await updateSettings(channel.id, { enabled: next });
+  log.info('dashboard.toggle', { channelId: channel.id, enabled: next });
+  refresh();
+}
+
+export async function removeQueueItemAction(form: FormData): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+  const itemId = text(form, 'itemId');
+  if (!itemId) return;
+
+  // Zwingend: der Eintrag muss zu DIESEM Kanal gehoeren. Sonst koennte man
+  // mit einer fremden ID in anderen Queues aufraeumen.
+  const item = await findItem(channel.id, itemId);
+  if (!item) return;
+
+  await setStatus(item.id, 'removed', 'dashboard');
+  refresh();
+}
+
+export async function promoteQueueItemAction(form: FormData): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+  const itemId = text(form, 'itemId');
+  if (!itemId) return;
+
+  await promote(channel.id, itemId);
+  refresh();
+}
+
+export async function clearQueueAction(): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+  await clearQueue(channel.id, 'dashboard');
+  refresh();
+}
+
+export async function skipAction(): Promise<void> {
+  const { channel, settings } = await requireChannelOrThrow();
+  const result = await skipCurrent(channel, settings);
+  if (!result.ok) log.warn('dashboard.skip.failed', { channelId: channel.id, error: result.error });
+  refresh();
+}
+
+export async function playbackAction(form: FormData): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+  const playing = form.get('playing') === 'true';
+
+  await togglePlayback(channel, playing);
+  refresh();
+}
+
+export async function refreshStateAction(): Promise<void> {
+  const { channel, settings } = await requireChannelOrThrow();
+  try {
+    await syncChannel(channel, { force: true, settings });
+  } catch (error) {
+    log.warn('dashboard.sync.failed', { channelId: channel.id, error: errorMessage(error) });
+  }
+  refresh();
+}
+
+/** Song aus dem Dashboard einreihen - umgeht Cooldown und Limits. */
+export async function addSongAction(form: FormData): Promise<void> {
+  const { channel, settings } = await requireChannelOrThrow();
+  const query = text(form, 'query');
+  if (query.length === 0) return;
+
+  await addRequest({
+    channel,
+    settings,
+    chatter: {
+      id: null,
+      login: channel.twitch_login,
+      displayName: channel.twitch_display_name,
+      flags: {
+        isBroadcaster: true,
+        isModerator: true,
+        isVip: false,
+        isSubscriber: true,
+        isFollower: true,
+      },
+    },
+    input: query,
+    source: 'dashboard',
+    priority: 5,
+    tr: translator(settings.language),
+  });
+
+  refresh();
+}
+
+// ---------------------------------------------------------------------------
+// Einstellungen
+// ---------------------------------------------------------------------------
+
+const settingsSchema = z.object({
+  enabled: z.boolean(),
+  language: z.enum(['de', 'en']),
+  command_prefix: z.enum(ALLOWED_PREFIXES),
+  max_requests_per_user: z.number().int().min(0).max(50),
+  max_queue_length: z.number().int().min(0).max(500),
+  max_song_seconds: z.number().int().min(30).max(3600),
+  min_song_seconds: z.number().int().min(0).max(3600),
+  cooldown_seconds: z.number().int().min(0).max(3600),
+  duplicate_window_minutes: z.number().int().min(0).max(10080),
+  allow_explicit: z.boolean(),
+  min_role: z.enum(['viewer', 'follower', 'subscriber', 'vip', 'moderator']),
+  sub_bonus_requests: z.number().int().min(0).max(50),
+  offline_requests: z.boolean(),
+  vote_skip_enabled: z.boolean(),
+  vote_skip_votes: z.number().int().min(1).max(1000),
+  queue_mode: z.enum(['managed', 'direct']),
+  push_lead_seconds: z.number().int().min(5).max(120),
+  archive_playlist_id: z.string().max(64).nullable(),
+  allow_volume_command: z.boolean(),
+  reply_mode: z.enum(['chat', 'silent']),
+  sender_identity: z.enum(['broadcaster', 'bot']),
+  channel_points_enabled: z.boolean(),
+  channel_points_reward_id: z.string().max(64).nullable(),
+});
+
+function int(form: FormData, name: string, fallback: number): number {
+  const parsed = Number.parseInt(text(form, name), 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/** Akzeptiert Playlist-ID, spotify:playlist:... oder open.spotify.com-Link. */
+function parsePlaylistId(input: string): string | null {
+  if (input.length === 0) return null;
+
+  const uri = /^spotify:playlist:([A-Za-z0-9]{22})$/.exec(input);
+  if (uri?.[1]) return uri[1];
+
+  const url = /playlist\/([A-Za-z0-9]{22})/.exec(input);
+  if (url?.[1]) return url[1];
+
+  return /^[A-Za-z0-9]{22}$/.test(input) ? input : null;
+}
+
+export async function saveSettingsAction(form: FormData): Promise<void> {
+  const { channel, settings } = await requireChannelOrThrow();
+
+  const candidate = {
+    enabled: checkbox(form, 'enabled'),
+    language: text(form, 'language') || settings.language,
+    command_prefix: text(form, 'command_prefix') || settings.command_prefix,
+    max_requests_per_user: int(form, 'max_requests_per_user', settings.max_requests_per_user),
+    max_queue_length: int(form, 'max_queue_length', settings.max_queue_length),
+    max_song_seconds: int(form, 'max_song_seconds', settings.max_song_seconds),
+    min_song_seconds: int(form, 'min_song_seconds', settings.min_song_seconds),
+    cooldown_seconds: int(form, 'cooldown_seconds', settings.cooldown_seconds),
+    duplicate_window_minutes: int(form, 'duplicate_window_minutes', settings.duplicate_window_minutes),
+    allow_explicit: checkbox(form, 'allow_explicit'),
+    min_role: text(form, 'min_role') || settings.min_role,
+    sub_bonus_requests: int(form, 'sub_bonus_requests', settings.sub_bonus_requests),
+    offline_requests: checkbox(form, 'offline_requests'),
+    vote_skip_enabled: checkbox(form, 'vote_skip_enabled'),
+    vote_skip_votes: int(form, 'vote_skip_votes', settings.vote_skip_votes),
+    queue_mode: text(form, 'queue_mode') || settings.queue_mode,
+    push_lead_seconds: int(form, 'push_lead_seconds', settings.push_lead_seconds),
+    archive_playlist_id: parsePlaylistId(text(form, 'archive_playlist_id')),
+    allow_volume_command: checkbox(form, 'allow_volume_command'),
+    reply_mode: text(form, 'reply_mode') || settings.reply_mode,
+    sender_identity: text(form, 'sender_identity') || settings.sender_identity,
+    channel_points_enabled: checkbox(form, 'channel_points_enabled'),
+    channel_points_reward_id: text(form, 'channel_points_reward_id') || null,
+  };
+
+  const parsed = settingsSchema.safeParse(candidate);
+  if (!parsed.success) {
+    log.warn('dashboard.settings.invalid', {
+      channelId: channel.id,
+      issues: parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`),
+    });
+    throw new Error(
+      'Ungültige Eingabe: ' +
+        parsed.error.issues.map((issue) => issue.path.join('.')).join(', '),
+    );
+  }
+
+  const next = parsed.data as Partial<SettingsRow>;
+  const updated = await updateSettings(channel.id, next);
+
+  // Channel-Points-Webhook nur neu aufsetzen, wenn sich etwas geaendert hat.
+  const pointsChanged =
+    settings.channel_points_enabled !== updated.channel_points_enabled ||
+    settings.channel_points_reward_id !== updated.channel_points_reward_id;
+
+  if (pointsChanged) {
+    const result = await ensureSubscriptions(channel, updated);
+    if (!result.ok) {
+      log.warn('dashboard.eventsub.failed', { channelId: channel.id, error: result.error });
+    }
+  }
+
+  refresh();
+}
+
+// ---------------------------------------------------------------------------
+// Verbindungen
+// ---------------------------------------------------------------------------
+
+export async function repairEventSubAction(): Promise<void> {
+  const { channel, settings } = await requireChannelOrThrow();
+  const result = await ensureSubscriptions(channel, settings);
+
+  if (!result.ok) {
+    await updateChannel(channel.id, { eventsub_ready: false, eventsub_error: result.error });
+  }
+  refresh();
+}
+
+export async function rotateOverlayTokenAction(): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+  await rotateOverlayToken(channel.id);
+  refresh();
+}
+
+export async function disconnectSpotifyAction(): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+  await disconnectSpotify(channel.id);
+  refresh();
+}
+
+/** Eigene Spotify-App des Streamers (umgeht das 25-Nutzer-Limit). */
+export async function saveByoSpotifyAction(form: FormData): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+
+  const clientId = text(form, 'spotify_client_id');
+  const clientSecret = text(form, 'spotify_client_secret');
+
+  if (clientId.length === 0 && clientSecret.length === 0) {
+    // Beide leer = BYO entfernen, zurueck zur Plattform-App.
+    await updateChannel(channel.id, {
+      spotify_client_id_enc: null,
+      spotify_client_secret_enc: null,
+    });
+    await disconnectSpotify(channel.id);
+    refresh();
+    return;
+  }
+
+  if (!/^[a-f0-9]{32}$/i.test(clientId) || clientSecret.length < 20) {
+    throw new Error('Client-ID oder Secret sieht nicht nach Spotify-Zugangsdaten aus.');
+  }
+
+  await updateChannel(channel.id, {
+    spotify_client_id_enc: encryptSecret(clientId),
+    spotify_client_secret_enc: encryptSecret(clientSecret),
+  });
+
+  // Alte Tokens gehoeren zur alten App und sind damit wertlos.
+  await disconnectSpotify(channel.id);
+  refresh();
+}
+
+// ---------------------------------------------------------------------------
+// Sperrliste
+// ---------------------------------------------------------------------------
+
+const blockKinds: BlockKind[] = ['track', 'artist', 'user', 'word'];
+
+export async function addBlockAction(form: FormData): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+
+  const kind = text(form, 'kind') as BlockKind;
+  const value = text(form, 'value').replace(/^@/, '');
+
+  if (!blockKinds.includes(kind) || value.length === 0 || value.length > 200) return;
+
+  await addBlock(channel.id, kind, value, value);
+  refresh();
+}
+
+export async function removeBlockAction(form: FormData): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+  const id = text(form, 'id');
+  if (!id) return;
+
+  await removeBlock(channel.id, id);
+  refresh();
+}

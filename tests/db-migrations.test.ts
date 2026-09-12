@@ -1,0 +1,501 @@
+/**
+ * Integrationstest gegen echtes Postgres.
+ *
+ * PGlite ist ein WASM-Build von Postgres 17 - damit laufen die Migrationen und
+ * alle plpgsql-Funktionen ohne Docker und ohne Supabase-Projekt. Genau dieser
+ * Test hat z. B. aufgedeckt, dass `position` in Postgres ein reserviertes Wort
+ * ist und als Spaltenname in RETURNS TABLE nicht erlaubt ist.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+
+import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const MIGRATION_DIR = fileURLToPath(new URL('../supabase/migrations', import.meta.url));
+
+let db: PGlite;
+let channelId: string;
+
+type EnqueueOverrides = {
+  track?: string;
+  name?: string;
+  user?: string;
+  priority?: number;
+  maxPerUser?: number;
+  maxQueue?: number;
+  cooldown?: number;
+  dupWindow?: number;
+  bypass?: boolean;
+  duration?: number;
+};
+
+type EnqueueRow = {
+  result: string;
+  detail: string | null;
+  item_id: string | null;
+  queue_position: number | null;
+};
+
+async function enqueue(overrides: EnqueueOverrides = {}): Promise<EnqueueRow> {
+  const p = {
+    track: 'trackA',
+    name: 'Song A',
+    user: 'u1',
+    priority: 0,
+    maxPerUser: 2,
+    maxQueue: 5,
+    cooldown: 0,
+    dupWindow: 60,
+    bypass: false,
+    duration: 200_000,
+    ...overrides,
+  };
+
+  const result = await db.query<EnqueueRow>(
+    'select * from sp_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)',
+    [
+      channelId,
+      p.track,
+      `spotify:track:${p.track}`,
+      p.name,
+      'Artist A',
+      'Album',
+      'https://i.scdn.co/image/x.jpg',
+      p.duration,
+      false,
+      p.user,
+      p.user.toUpperCase(),
+      'chat',
+      p.priority,
+      p.maxPerUser,
+      p.maxQueue,
+      p.cooldown,
+      p.dupWindow,
+      p.bypass,
+    ],
+  );
+
+  const row = result.rows[0];
+  if (!row) throw new Error('sp_enqueue lieferte keine Zeile');
+  return row;
+}
+
+beforeAll(async () => {
+  db = await PGlite.create({ extensions: { pgcrypto } });
+
+  // Supabase-Rollen nachbilden, damit die RLS-Migration durchlaeuft.
+  await db.exec(`
+    do $$ begin
+      if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon; end if;
+      if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated; end if;
+      if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role; end if;
+    end $$;
+  `);
+
+  for (const file of readdirSync(MIGRATION_DIR).sort()) {
+    await db.exec(readFileSync(join(MIGRATION_DIR, file), 'utf8'));
+  }
+
+  const channel = await db.query<{ id: string }>(
+    `insert into channels (twitch_user_id, twitch_login, twitch_display_name, overlay_token)
+     values ('42', 'teststreamer', 'TestStreamer', 'tok_abc') returning id`,
+  );
+  channelId = channel.rows[0]!.id;
+  await db.query('insert into channel_settings (channel_id) values ($1)', [channelId]);
+}, 60_000);
+
+afterAll(async () => {
+  await db?.close();
+});
+
+describe('Migrationen', () => {
+  it('sind idempotent (zweiter Lauf ohne Fehler)', async () => {
+    for (const file of readdirSync(MIGRATION_DIR).sort()) {
+      await expect(db.exec(readFileSync(join(MIGRATION_DIR, file), 'utf8'))).resolves.toBeDefined();
+    }
+  });
+
+  it('legt sinnvolle Standardeinstellungen an', async () => {
+    const result = await db.query<{
+      enabled: boolean;
+      command_prefix: string;
+      queue_mode: string;
+      max_requests_per_user: number;
+      language: string;
+    }>('select * from channel_settings where channel_id = $1', [channelId]);
+
+    expect(result.rows[0]).toMatchObject({
+      enabled: true,
+      command_prefix: '!',
+      queue_mode: 'managed',
+      max_requests_per_user: 2,
+      language: 'de',
+    });
+  });
+
+  it('aktiviert RLS auf allen Tabellen und legt keine Policies an', async () => {
+    const tables = await db.query<{ relname: string; relrowsecurity: boolean }>(`
+      select relname, relrowsecurity from pg_class
+      where relnamespace = 'public'::regnamespace and relkind = 'r'
+    `);
+
+    expect(tables.rows.length).toBeGreaterThan(5);
+    expect(tables.rows.filter((row) => !row.relrowsecurity)).toEqual([]);
+
+    const policies = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_policies where schemaname = 'public'`,
+    );
+    expect(policies.rows[0]!.n).toBe(0);
+  });
+
+  it('entzieht anon und authenticated alle Tabellenrechte', async () => {
+    const grants = await db.query<{ n: number }>(`
+      select count(*)::int as n from information_schema.role_table_grants
+      where grantee in ('anon','authenticated') and table_schema = 'public'
+    `);
+    expect(grants.rows[0]!.n).toBe(0);
+  });
+});
+
+describe('sp_enqueue', () => {
+  it('nimmt den ersten Request auf Position 1', async () => {
+    const row = await enqueue();
+    expect(row.result).toBe('ok');
+    expect(row.queue_position).toBe(1);
+    expect(row.item_id).toBeTruthy();
+  });
+
+  it('erkennt Duplikate innerhalb des Zeitfensters', async () => {
+    expect((await enqueue()).result).toBe('duplicate');
+  });
+
+  it('erlaubt Duplikate, wenn das Fenster 0 ist', async () => {
+    const row = await enqueue({ user: 'uDup', dupWindow: 0, maxQueue: 0, maxPerUser: 0 });
+    expect(row.result).toBe('ok');
+  });
+
+  it('zaehlt Positionen hoch', async () => {
+    const row = await enqueue({ track: 'trackB', name: 'Song B' });
+    expect(row.result).toBe('ok');
+    expect(row.queue_position).toBeGreaterThan(1);
+  });
+
+  it('setzt das Limit pro Zuschauer durch', async () => {
+    const row = await enqueue({ track: 'trackC', maxQueue: 0 });
+    expect(row.result).toBe('user_limit');
+    expect(row.detail).toBe('2');
+  });
+
+  it('laesst andere Zuschauer weiter wuenschen', async () => {
+    const row = await enqueue({ track: 'trackC', user: 'u2', maxQueue: 0 });
+    expect(row.result).toBe('ok');
+  });
+
+  it('setzt den Cooldown durch und nennt die Restzeit', async () => {
+    const row = await enqueue({ track: 'trackD', user: 'u2', cooldown: 300, maxPerUser: 9, maxQueue: 0 });
+    expect(row.result).toBe('cooldown');
+    expect(Number(row.detail)).toBeGreaterThan(290);
+  });
+
+  it('laesst Mods alle Limits umgehen', async () => {
+    const row = await enqueue({
+      track: 'trackD',
+      user: 'u2',
+      cooldown: 300,
+      maxPerUser: 1,
+      maxQueue: 1,
+      bypass: true,
+    });
+    expect(row.result).toBe('ok');
+  });
+
+  it('setzt die maximale Queue-Laenge durch', async () => {
+    const row = await enqueue({ track: 'trackE', user: 'u3', maxQueue: 1, maxPerUser: 9 });
+    expect(row.result).toBe('queue_full');
+    expect(row.detail).toBe('1');
+  });
+
+  it('stellt Prioritaetswuensche nach vorne', async () => {
+    const row = await enqueue({
+      track: 'trackZ',
+      user: 'u9',
+      priority: 10,
+      maxQueue: 0,
+      maxPerUser: 0,
+    });
+    expect(row.result).toBe('ok');
+    expect(row.queue_position).toBe(1);
+  });
+});
+
+describe('sp_claim_next und sp_advance', () => {
+  it('reserviert den Prioritaetswunsch zuerst', async () => {
+    const claimed = await db.query<{ track_id: string; status: string }>(
+      'select * from sp_claim_next($1)',
+      [channelId],
+    );
+    expect(claimed.rows).toHaveLength(1);
+    expect(claimed.rows[0]).toMatchObject({ track_id: 'trackZ', status: 'pushed' });
+  });
+
+  it('reserviert nichts Zweites, solange etwas uebergeben ist', async () => {
+    const again = await db.query('select * from sp_claim_next($1)', [channelId]);
+    expect(again.rows).toHaveLength(0);
+  });
+
+  it('hebt den uebergebenen Song bei Trackwechsel auf playing', async () => {
+    const advanced = await db.query<{ status: string; track_id: string; played_at: string }>(
+      'select * from sp_advance($1, $2)',
+      [channelId, 'trackZ'],
+    );
+    expect(advanced.rows[0]).toMatchObject({ status: 'playing', track_id: 'trackZ' });
+    expect(advanced.rows[0]!.played_at).toBeTruthy();
+  });
+
+  it('bucht den vorherigen Song als played', async () => {
+    await db.query('select * from sp_claim_next($1)', [channelId]);
+    await db.query('select * from sp_advance($1, $2)', [channelId, 'trackA']);
+
+    const previous = await db.query<{ status: string; finished_at: string | null }>(
+      `select status, finished_at from queue_items
+       where channel_id = $1 and track_id = 'trackZ' order by created_at limit 1`,
+      [channelId],
+    );
+    expect(previous.rows[0]!.status).toBe('played');
+    expect(previous.rows[0]!.finished_at).toBeTruthy();
+  });
+
+  it('beendet den laufenden Song, wenn Spotify nichts spielt', async () => {
+    const result = await db.query('select * from sp_advance($1, $2)', [channelId, null]);
+    expect(result.rows).toHaveLength(0);
+
+    const playing = await db.query<{ n: number }>(
+      `select count(*)::int as n from queue_items where channel_id = $1 and status = 'playing'`,
+      [channelId],
+    );
+    expect(playing.rows[0]!.n).toBe(0);
+  });
+});
+
+describe('Queue-Verwaltung', () => {
+  it('dreht die Reihenfolge mit sp_reorder', async () => {
+    const pending = await db.query<{ id: string }>(
+      `select id from queue_items where channel_id = $1 and status = 'queued'
+       order by priority desc, sort_order asc`,
+      [channelId],
+    );
+    const ids = pending.rows.map((row) => row.id);
+    expect(ids.length).toBeGreaterThan(1);
+
+    const reversed = [...ids].reverse();
+    const moved = await db.query<{ n: number }>('select sp_reorder($1, $2) as n', [
+      channelId,
+      reversed,
+    ]);
+    expect(moved.rows[0]!.n).toBe(reversed.length);
+
+    const after = await db.query<{ id: string }>(
+      `select id from queue_items where channel_id = $1 and status = 'queued'
+       order by priority desc, sort_order asc`,
+      [channelId],
+    );
+    expect(after.rows[0]!.id).toBe(reversed[0]);
+  });
+
+  it('entfernt mit sp_remove_last den eigenen letzten Wunsch', async () => {
+    const removed = await db.query<{ status: string; removed_reason: string }>(
+      'select * from sp_remove_last($1, $2)',
+      [channelId, 'u1'],
+    );
+    expect(removed.rows[0]).toMatchObject({ status: 'removed', removed_reason: 'self' });
+  });
+
+  it('liefert nichts, wenn der Zuschauer keinen Wunsch hat', async () => {
+    const result = await db.query('select * from sp_remove_last($1, $2)', [channelId, 'niemand']);
+    expect(result.rows).toHaveLength(0);
+  });
+
+  it('zaehlt jede Skip-Stimme nur einmal', async () => {
+    await db.query(
+      `insert into queue_items (channel_id, status, sort_order, track_id, track_uri, track_name, artist_names, duration_ms)
+       values ($1, 'playing', 999, 'voteme', 'spotify:track:voteme', 'Vote Me', 'X', 100000)`,
+      [channelId],
+    );
+    const item = await db.query<{ id: string }>(
+      `select id from queue_items where channel_id = $1 and track_id = 'voteme'`,
+      [channelId],
+    );
+    const itemId = item.rows[0]!.id;
+
+    const first = await db.query<{ n: number }>('select sp_vote_skip($1,$2,$3) as n', [
+      channelId,
+      itemId,
+      'voter1',
+    ]);
+    const repeat = await db.query<{ n: number }>('select sp_vote_skip($1,$2,$3) as n', [
+      channelId,
+      itemId,
+      'voter1',
+    ]);
+    const second = await db.query<{ n: number }>('select sp_vote_skip($1,$2,$3) as n', [
+      channelId,
+      itemId,
+      'voter2',
+    ]);
+
+    expect(first.rows[0]!.n).toBe(1);
+    expect(repeat.rows[0]!.n).toBe(1);
+    expect(second.rows[0]!.n).toBe(2);
+  });
+
+  it('setzt mit sp_set_status Status und Zeitstempel', async () => {
+    const item = await db.query<{ id: string }>(
+      `select id from queue_items where channel_id = $1 and track_id = 'voteme'`,
+      [channelId],
+    );
+
+    const updated = await db.query<{ status: string; removed_at: string | null }>(
+      `select * from sp_set_status($1, 'skipped', 'test')`,
+      [item.rows[0]!.id],
+    );
+    expect(updated.rows[0]!.status).toBe('skipped');
+    expect(updated.rows[0]!.removed_at).toBeTruthy();
+  });
+
+  it('leert die Queue mit sp_clear_queue', async () => {
+    await db.query('select sp_clear_queue($1, $2) as n', [channelId, 'test']);
+
+    const remaining = await db.query<{ n: number }>(
+      `select count(*)::int as n from queue_items where channel_id = $1 and status = 'queued'`,
+      [channelId],
+    );
+    expect(remaining.rows[0]!.n).toBe(0);
+  });
+});
+
+describe('Auswertung und Wartung', () => {
+  it('liefert mit sp_stats ein vollstaendiges Payload', async () => {
+    const result = await db.query<{ s: Record<string, unknown> }>('select sp_stats($1, 30) as s', [
+      channelId,
+    ]);
+    const payload = result.rows[0]!.s as {
+      top_requesters: unknown[];
+      top_tracks: unknown[];
+      totals: Record<string, number>;
+    };
+
+    expect(Array.isArray(payload.top_requesters)).toBe(true);
+    expect(Array.isArray(payload.top_tracks)).toBe(true);
+    expect(payload.totals.requests).toBeGreaterThan(0);
+    expect(payload.totals).toHaveProperty('minutes');
+    expect(payload.totals).toHaveProperty('unique_requesters');
+  });
+
+  it('raeumt mit sp_cleanup alte Hilfszeilen ab', async () => {
+    await db.query(
+      `insert into processed_events (id, created_at) values ('alt', now() - interval '1 day')`,
+    );
+    await db.query(`insert into processed_events (id) values ('neu')`);
+    await db.query(
+      `insert into oauth_states (state, provider, created_at) values ('alt','twitch', now() - interval '1 hour')`,
+    );
+
+    await db.query('select sp_cleanup()');
+
+    const events = await db.query<{ id: string }>('select id from processed_events');
+    expect(events.rows.map((row) => row.id)).toEqual(['neu']);
+
+    const states = await db.query<{ n: number }>('select count(*)::int as n from oauth_states');
+    expect(states.rows[0]!.n).toBe(0);
+  });
+
+  it('findet mit sp_due_for_sync nur aktive Kanaele mit Arbeit', async () => {
+    await db.query(
+      `insert into queue_items (channel_id, status, sort_order, track_id, track_uri, track_name, artist_names, duration_ms)
+       values ($1, 'queued', 1, 'sync', 'spotify:track:sync', 'Sync', 'X', 1000)`,
+      [channelId],
+    );
+    await db.query(`update channels set spotify_refresh_token_enc = 'v1.a.b.c' where id = $1`, [
+      channelId,
+    ]);
+
+    const due = await db.query('select * from sp_due_for_sync(10)');
+    expect(due.rows).toHaveLength(1);
+
+    await db.query('update channel_settings set enabled = false where channel_id = $1', [channelId]);
+    const disabled = await db.query('select * from sp_due_for_sync(10)');
+    expect(disabled.rows).toHaveLength(0);
+
+    await db.query('update channel_settings set enabled = true where channel_id = $1', [channelId]);
+  });
+});
+
+describe('Constraints', () => {
+  const rejects = (sql: string, params: unknown[] = []) =>
+    expect(db.query(sql, params)).rejects.toThrow();
+
+  it('lehnt einen ungueltigen Command-Prefix ab', async () => {
+    await rejects(`update channel_settings set command_prefix = 'xx' where channel_id = $1`, [
+      channelId,
+    ]);
+  });
+
+  it('lehnt eine unbekannte Sprache ab', async () => {
+    await rejects(`update channel_settings set language = 'fr' where channel_id = $1`, [channelId]);
+  });
+
+  it('lehnt unsinnige Limits ab', async () => {
+    await rejects(
+      `update channel_settings set max_requests_per_user = 999 where channel_id = $1`,
+      [channelId],
+    );
+  });
+
+  it('lehnt einen unbekannten Queue-Status ab', async () => {
+    await rejects(`update queue_items set status = 'kaputt' where channel_id = $1`, [channelId]);
+  });
+
+  it('haelt twitch_user_id und overlay_token eindeutig', async () => {
+    await rejects(
+      `insert into channels (twitch_user_id, twitch_login, twitch_display_name, overlay_token)
+       values ('42','x','X','tok_neu')`,
+    );
+    await rejects(
+      `insert into channels (twitch_user_id, twitch_login, twitch_display_name, overlay_token)
+       values ('43','x','X','tok_abc')`,
+    );
+  });
+
+  it('lehnt eine unbekannte Sperr-Art ab', async () => {
+    await rejects(`insert into blocklist (channel_id, kind, value) values ($1, 'quatsch', 'x')`, [
+      channelId,
+    ]);
+  });
+});
+
+describe('Kaskadierendes Loeschen', () => {
+  it('raeumt beim Loeschen eines Kanals alles Abhaengige ab', async () => {
+    await db.query(`insert into blocklist (channel_id, kind, value) values ($1, 'word', 'test')`, [
+      channelId,
+    ]);
+    await db.query('delete from channels where id = $1', [channelId]);
+
+    const leftovers = await db.query<{
+      queue: number;
+      settings: number;
+      votes: number;
+      blocks: number;
+    }>(`
+      select
+        (select count(*)::int from queue_items) as queue,
+        (select count(*)::int from channel_settings) as settings,
+        (select count(*)::int from skip_votes) as votes,
+        (select count(*)::int from blocklist) as blocks
+    `);
+
+    expect(leftovers.rows[0]).toEqual({ queue: 0, settings: 0, votes: 0, blocks: 0 });
+  });
+});
