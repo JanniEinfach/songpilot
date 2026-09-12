@@ -1,0 +1,55 @@
+# ---------------------------------------------------------------------------
+# Optionaler Herzschlag fuer den Player-Sync
+#
+# Wer braucht das?
+#   Normalerweise treibt das offene OBS-Overlay den Sync an (alle ~2 s) - dann
+#   ist dieser Workflow unnoetig. Er lohnt nur, wenn du ohne Overlay streamst
+#   und die Queue trotzdem weiterlaufen soll.
+#
+# Warum nicht der Vercel-Cron?
+#   Vercel Hobby erlaubt ausschliesslich taegliche Cron-Jobs und lehnt
+#   feinere Ausdruecke beim Deploy sogar hart ab. Der Eintrag in vercel.json
+#   steht daher auf "einmal taeglich" (fuer das Aufraeumen der Hilfstabellen).
+#
+# Einschalten:
+#   1. Repo -> Settings -> Secrets and variables -> Actions
+#        APP_URL     = https://songpilot.vercel.app
+#        CRON_SECRET = derselbe Wert wie in den Vercel Environment Variables
+#   2. Den `schedule`-Block unten einkommentieren.
+#
+# Kosten im Blick behalten: alle 15 Minuten sind ~96 Laeufe/Tag. Auf privaten
+# Repos zaehlt das gegen die kostenlosen Actions-Minuten. Eine kostenlose
+# Alternative ohne Minutenverbrauch ist ein externer Monitor (z. B.
+# cron-job.org), der dieselbe URL mit demselben Header aufruft.
+# ---------------------------------------------------------------------------
+name: Player-Sync
+
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: '*/15 * * * *'
+
+concurrency:
+  group: player-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Sync anstossen
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "APP_URL oder CRON_SECRET fehlt - siehe Kommentar in dieser Datei."
+            exit 1
+          fi
+          code=$(curl -s -o response.json -w '%{http_code}' \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/sync")
+          echo "HTTP $code"
+          cat response.json
+          test "$code" = "200"

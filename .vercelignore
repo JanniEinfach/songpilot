@@ -1,0 +1,12 @@
+# Niemals hochladen: lokale Secrets
+.env
+.env.local
+.env*.local
+.deploy-secrets
+
+# Build-Artefakte und Abhaengigkeiten baut Vercel selbst
+node_modules
+.next
+coverage
+*.tsbuildinfo
+.git

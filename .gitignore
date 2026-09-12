@@ -15,3 +15,4 @@ worker/node_modules/
 
 # Lokale Deploy-Tokens (nie committen)
 .deploy-secrets
+.vercel/
