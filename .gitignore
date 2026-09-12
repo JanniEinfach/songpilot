@@ -16,3 +16,6 @@ worker/node_modules/
 # Lokale Deploy-Tokens (nie committen)
 .deploy-secrets
 .vercel/
+
+# generierte Sammeldatei der Migrationen
+supabase/_all-migrations.sql

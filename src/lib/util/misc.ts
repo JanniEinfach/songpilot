@@ -58,9 +58,15 @@ export function clampInt(value: unknown, min: number, max: number, fallback: num
   return Math.min(max, Math.max(min, Math.trunc(parsed)));
 }
 
-/** Wie `Promise.all`, bricht aber nach `ms` mit `fallback` ab. */
+/**
+ * Bricht nach `ms` mit `fallback` ab.
+ *
+ * `PromiseLike` statt `Promise`, weil Supabase-Query-Builder thenable sind,
+ * aber keine echten Promise-Instanzen - sonst muesste jeder Aufrufer sie
+ * erst in `Promise.resolve()` einwickeln.
+ */
 export async function withTimeout<T>(
-  promise: Promise<T>,
+  promise: PromiseLike<T>,
   ms: number,
   fallback: T,
 ): Promise<T> {

@@ -64,10 +64,47 @@ Schema, gleiche Subdomain.
 
 ## 4. Datenbank
 
+### Variante A: eigenes Supabase-Projekt (Supabase-CLI)
+
 ```bash
 npx supabase link --project-ref <ref>
 npm run db:push
 ```
+
+### Variante B: Datenbank aus der Vercel-Supabase-Integration
+
+Hier liegt das Projekt in einer **von Vercel verwalteten** Supabase-Organisation.
+Ein persoenlicher Supabase-Access-Token sieht sie nicht, `supabase link`
+funktioniert also nicht. Ausserdem legt die Integration ihre Variablen als
+`sensitive` an – Werte lassen sich danach weder per API noch per CLI auslesen.
+
+Deshalb liegt ein eigener Runner bei, der nur die Verbindungszeichenfolge braucht:
+
+```bash
+# Supabase-Dashboard -> Connect -> Connection string -> URI
+# "Session pooler" (Port 5432), NICHT der Transaction Pooler (6543)
+DATABASE_URL="postgresql://postgres.<ref>:<pw>@aws-0-<region>.pooler.supabase.com:5432/postgres" \
+  npm run db:migrate
+
+npm run db:migrate -- --dry    # Probelauf, schreibt nichts
+```
+
+Der Runner fuehrt jede Datei aus `supabase/migrations/` in einer eigenen
+Transaktion aus, merkt sich Name und Checksumme in `_songpilot_migrations` und
+ueberspringt unveraenderte Dateien. Am Ende zaehlt er Tabellen und
+`sp_*`-Funktionen als Funktionstest.
+
+Alternativ ohne jede Zugangsdaten: `supabase/_all-migrations.sql` erzeugen
+(aus den Migrationsdateien zusammengesetzt) und komplett im Supabase-SQL-Editor
+ausfuehren.
+
+### Prefix der Integration ist egal
+
+Falls die Integration die Variablen mit Prefix angelegt hat
+(`test_SUPABASE_URL`), muss nichts angepasst werden: `src/env.ts` loest
+`SUPABASE_URL` und `SUPABASE_SERVICE_ROLE_KEY` ueber eine dokumentierte
+Kandidatenliste auf und akzeptiert jeden Prefix sowie die neue
+`sb_secret_...`-Key-Generation.
 
 Migrationen sind idempotent (`create table if not exists`, `create or replace
 function`) – ein erneuter Lauf nach einem Update ist gefahrlos.
@@ -106,29 +143,53 @@ Erwartet: `channel.chat.message`, `stream.online`, `stream.offline` mit Status
 
 ## 6. Cron
 
-`vercel.json` enthält:
+`vercel.json` enthaelt:
 
 ```json
-{ "crons": [{ "path": "/api/cron/sync", "schedule": "*/1 * * * *" }] }
+{ "crons": [{ "path": "/api/cron/sync", "schedule": "0 4 * * *" }] }
 ```
+
+### Warum nur einmal taeglich?
+
+**Vercel Hobby erlaubt ausschliesslich taegliche Cron-Jobs – und lehnt feinere
+Ausdruecke beim Deploy hart ab:**
+
+```
+Error: Hobby accounts are limited to daily cron jobs.
+This cron expression (*/1 * * * *) would run more than once per day.
+```
+
+Das Deployment schlaegt also komplett fehl, es degradiert *nicht* stillschweigend
+auf taeglich. Wer `*/1 * * * *` haben will, braucht den Pro-Plan.
 
 ### Was der Cron macht
 Er ist **nur ein doppelter Boden**. Den Player-Sync treibt normalerweise das
-offene OBS-Overlay an (alle ~2 s). Der Cron greift, wenn das Overlay geschlossen
-ist, und räumt außerdem abgelaufene Hilfszeilen auf. Er fasst nur Kanäle an, bei
-denen es wirklich etwas zu tun gibt (siehe `sp_due_for_sync`).
+offene OBS-Overlay an (alle ~2 s), zusaetzlich das offene Dashboard. Der
+taegliche Lauf raeumt vor allem die kurzlebigen Hilfstabellen auf
+(`processed_events`, `oauth_states`, `skip_votes`).
 
-### Plan-Unterschied
-| Plan | Verhalten |
-|------|-----------|
-| **Hobby** | maximal 2 Cron-Jobs, Ausführung **einmal pro Tag** – feinere Ausdrücke werden auf täglich reduziert |
-| **Pro** | Minutengenau wie konfiguriert |
+### Wenn du ohne Overlay streamst
 
-Auf Hobby ist das unkritisch, solange das Overlay in OBS läuft. Wer ohne Overlay
-arbeitet und Minutentakt braucht: Pro-Plan, oder den Sync von außen anstoßen:
+Dann soll die Queue trotzdem weiterlaufen. Drei Wege, alle ohne Pro-Plan:
 
+**A) Externer Monitor (empfohlen, kostenlos)**
+Ein Dienst wie cron-job.org oder UptimeRobot ruft alle 1–5 Minuten auf:
+```
+GET https://<domain>/api/cron/sync
+Header: Authorization: Bearer <CRON_SECRET>
+```
+
+**B) Beiliegender GitHub-Actions-Workflow**
+`.github/workflows/player-sync.yml` ist vorbereitet. Einschalten:
+1. Repo → *Settings → Secrets and variables → Actions*:
+   `APP_URL` und `CRON_SECRET` hinterlegen
+2. Im Workflow den `schedule`-Block einkommentieren
+
+Achtung: auf privaten Repos zaehlt das gegen die kostenlosen Actions-Minuten
+(alle 15 Minuten sind ~96 Laeufe/Tag).
+
+**C) Lokal per Aufgabenplanung / systemd-Timer**
 ```bash
-# z. B. per systemd-Timer, GitHub Action oder uptime-Dienst
 curl -H "Authorization: Bearer $CRON_SECRET" https://<domain>/api/cron/sync
 ```
 

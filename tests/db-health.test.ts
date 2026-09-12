@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+
+import { classifyDatabaseError, DATABASE_HINTS } from '@/lib/db/health-codes';
+
+describe('classifyDatabaseError', () => {
+  it('erkennt fehlende Tabellen (Migrationen nicht eingespielt)', () => {
+    // So melden sich PostgREST und Postgres, wenn das Schema fehlt.
+    expect(classifyDatabaseError('relation "public.channels" does not exist')).toBe('schema_missing');
+    expect(
+      classifyDatabaseError(
+        "Could not find the table 'public.channels' in the schema cache",
+      ),
+    ).toBe('schema_missing');
+    expect(classifyDatabaseError('42P01')).toBe('schema_missing');
+    expect(classifyDatabaseError('undefined_table')).toBe('schema_missing');
+  });
+
+  it('erkennt einen abgelehnten Key', () => {
+    expect(classifyDatabaseError('Invalid API key')).toBe('key_rejected');
+    expect(classifyDatabaseError('JWSError JWSInvalidSignature')).toBe('key_rejected');
+    expect(classifyDatabaseError('Unauthorized')).toBe('key_rejected');
+    expect(classifyDatabaseError('invalid signature')).toBe('key_rejected');
+    expect(classifyDatabaseError('permission denied for table channels')).toBe('key_rejected');
+    expect(classifyDatabaseError('No API key found in request')).toBe('key_rejected');
+  });
+
+  it('behandelt alles andere als "nicht erreichbar"', () => {
+    expect(classifyDatabaseError('fetch failed')).toBe('unreachable');
+    expect(classifyDatabaseError('Zeitueberschreitung bei der Datenbankabfrage.')).toBe(
+      'unreachable',
+    );
+    expect(classifyDatabaseError('')).toBe('unreachable');
+  });
+
+  it('ist unabhaengig von Gross- und Kleinschreibung', () => {
+    expect(classifyDatabaseError('RELATION DOES NOT EXIST')).toBe('schema_missing');
+    expect(classifyDatabaseError('invalid api key')).toBe('key_rejected');
+  });
+});
+
+describe('DATABASE_HINTS', () => {
+  it('hat fuer jeden Code einen verwertbaren Hinweis', () => {
+    const codes = [
+      'ok',
+      'schema_missing',
+      'functions_missing',
+      'key_rejected',
+      'config_missing',
+      'unreachable',
+    ] as const;
+
+    for (const code of codes) {
+      expect(DATABASE_HINTS[code]).toBeTypeOf('string');
+      expect(DATABASE_HINTS[code].length).toBeGreaterThan(20);
+    }
+  });
+
+  it('nennt bei fehlendem Schema den konkreten Befehl', () => {
+    expect(DATABASE_HINTS.schema_missing).toContain('db:migrate');
+  });
+
+  it('warnt beim Key-Fehler davor, den anon-Key zu verwenden', () => {
+    expect(DATABASE_HINTS.key_rejected).toContain('anon');
+  });
+});

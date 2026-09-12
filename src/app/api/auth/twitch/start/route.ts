@@ -28,7 +28,12 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.redirect(buildTwitchAuthorizeUrl(state));
   } catch (error) {
-    log.error('auth.twitch.start.failed', { error: errorMessage(error) });
-    return NextResponse.redirect(`${appUrl()}/login?error=config`);
+    const message = errorMessage(error);
+    log.error('auth.twitch.start.failed', { error: message });
+
+    // Zwischen "Secret fehlt" und "Datenbank/Migrationen fehlen" unterscheiden -
+    // sonst steht man vor einem nutzlosen "error=config".
+    const reason = /DB-Fehler|does not exist|schema cache/i.test(message) ? 'database' : 'config';
+    return NextResponse.redirect(`${appUrl()}/login?error=${reason}`);
   }
 }

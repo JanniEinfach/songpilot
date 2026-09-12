@@ -1,0 +1,71 @@
+/**
+ * Reine Fehlerklassifizierung fuer die Datenbank-Selbstdiagnose.
+ *
+ * Bewusst ohne `server-only` und ohne Supabase-Import: so bleibt die Logik
+ * testbar, und der Server-Teil (health.ts) enthaelt nur noch die I/O.
+ */
+
+export type DatabaseHealthCode =
+  | 'ok'
+  | 'schema_missing'
+  | 'functions_missing'
+  | 'key_rejected'
+  | 'config_missing'
+  | 'unreachable';
+
+export type DatabaseHealth = {
+  /** Verbindung steht und der Key wird akzeptiert. */
+  reachable: boolean;
+  /** Die Tabellen aus den Migrationen existieren. */
+  schema: boolean;
+  /** Die sp_*-Funktionen existieren. */
+  functions: boolean;
+  /** Kurze, nicht sensible Erklaerung fuer den Menschen davor. */
+  detail: string | null;
+  code: DatabaseHealthCode;
+};
+
+/**
+ * Ordnet die Fehlermeldung von PostgREST bzw. Postgres einer Ursache zu.
+ *
+ * Hintergrund: Beim ersten echten Deployment lautete die Meldung nur
+ * "error=config" - damit war nicht unterscheidbar, ob ein Secret fehlte, der
+ * Key abgelehnt wurde oder bloss die Migrationen fehlten.
+ */
+export function classifyDatabaseError(message: string): DatabaseHealthCode {
+  if (/does not exist|schema cache|undefined_table|42P01/i.test(message)) return 'schema_missing';
+  // PostgREST meldet einen falschen Key als "JWSError JWSInvalidSignature" -
+  // ohne Leerzeichen und mit JWS statt JWT. Genau das ist der haeufigste Fall.
+  if (/JWS|JWT|api ?key|unauthorized|invalid ?signature|permission denied/i.test(message)) {
+    return 'key_rejected';
+  }
+  return 'unreachable';
+}
+
+export const DATABASE_HINTS: Record<DatabaseHealthCode, string> = {
+  ok: 'Verbindung, Schema und Funktionen sind in Ordnung.',
+  schema_missing:
+    'Verbindung steht, aber die Tabellen fehlen. Migrationen einspielen: npm run db:migrate (siehe docs/DEPLOY.md, Abschnitt 4).',
+  functions_missing:
+    'Tabellen sind da, aber die sp_*-Funktionen fehlen. Die zweite Migration wurde nicht angewendet.',
+  key_rejected:
+    'Supabase lehnt den Service-Key ab. SUPABASE_SERVICE_ROLE_KEY pruefen (nicht den anon-Key verwenden).',
+  config_missing:
+    'Supabase-URL oder Service-Key fehlt in der Umgebung. Siehe docs/SETUP.md, Abschnitt 2.',
+  unreachable: 'Supabase ist nicht erreichbar.',
+};
+
+/** Baut das Ergebnisobjekt konsistent zum Code. */
+export function healthResult(
+  code: DatabaseHealthCode,
+  overrides: Partial<DatabaseHealth> = {},
+): DatabaseHealth {
+  return {
+    reachable: code === 'ok' || code === 'schema_missing' || code === 'functions_missing',
+    schema: code === 'ok' || code === 'functions_missing',
+    functions: code === 'ok',
+    detail: DATABASE_HINTS[code],
+    code,
+    ...overrides,
+  };
+}

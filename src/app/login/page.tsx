@@ -9,8 +9,13 @@ const ERRORS: Record<string, string> = {
   state: 'Die Anmeldung konnte nicht verifiziert werden. Bitte nochmal versuchen.',
   denied: 'Du hast den Zugriff bei Twitch abgelehnt.',
   token: 'Twitch hat kein Token ausgegeben. Bitte nochmal versuchen.',
-  config: 'Die App ist nicht vollständig konfiguriert (siehe docs/SETUP.md).',
+  config: 'Die App ist nicht vollständig konfiguriert. Details unter /api/health.',
+  database:
+    'Die Datenbank ist noch nicht bereit – wahrscheinlich fehlen die Migrationen. Details unter /api/health.',
 };
+
+/** Bei diesen Fehlern hilft der Selbsttest weiter. */
+const SHOW_HEALTH_LINK = new Set(['config', 'database']);
 
 const SCOPE_EXPLAIN: Record<string, string> = {
   'user:read:chat': 'Chat mitlesen, um !sr zu erkennen',
@@ -57,12 +62,22 @@ export default async function LoginPage({
         </p>
 
         {errorKey && (
-          <p
-            className="badge badge--bad"
-            style={{ display: 'flex', marginBlock: '1rem', padding: '0.5rem 0.75rem', textTransform: 'none', letterSpacing: 0 }}
-          >
-            {ERRORS[errorKey] ?? 'Unbekannter Fehler bei der Anmeldung.'}
-          </p>
+          <div style={{ marginBlock: '1rem' }}>
+            <p
+              className="badge badge--bad"
+              style={{ display: 'flex', padding: '0.5rem 0.75rem', textTransform: 'none', letterSpacing: 0 }}
+            >
+              {ERRORS[errorKey] ?? 'Unbekannter Fehler bei der Anmeldung.'}
+            </p>
+            {SHOW_HEALTH_LINK.has(errorKey) && (
+              <p style={{ margin: '0.5rem 0 0', fontSize: '0.78rem', color: 'var(--color-ink-4)' }}>
+                <a href="/api/health" style={{ textDecoration: 'underline' }}>
+                  /api/health
+                </a>{' '}
+                zeigt genau, was fehlt – ohne Geheimnisse auszugeben.
+              </p>
+            )}
+          </div>
         )}
 
         <a className="btn btn--twitch" href={startUrl} style={{ marginTop: '1.2rem', width: '100%' }}>
