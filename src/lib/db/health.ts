@@ -13,7 +13,8 @@ import { withTimeout } from '@/lib/util/misc';
 export type { DatabaseHealth, DatabaseHealthCode } from '@/lib/db/health-codes';
 export { classifyDatabaseError, DATABASE_HINTS } from '@/lib/db/health-codes';
 
-const TIMEOUT_MS = 6000;
+// Supabase-Free-Projekte brauchen nach Leerlauf messbar lange zum Aufwachen.
+const TIMEOUT_MS = 9000;
 
 /** Ergebnis einer Supabase-Abfrage auf das Minimum reduzieren. */
 type ProbeResult = { error: { message?: string } | null };
@@ -60,8 +61,18 @@ export async function checkDatabase(): Promise<DatabaseHealth> {
   );
 
   if (rpcError) {
-    return healthResult('functions_missing', {
-      detail: `${DATABASE_HINTS.functions_missing} (${rpcError.slice(0, 120)})`,
+    // Nicht jeder RPC-Fehler bedeutet "Funktion fehlt": ein Timeout oder ein
+    // 504 der Gateway sagt nur, dass die Datenbank gerade nicht antwortet.
+    // Das vorher pauschal als functions_missing zu melden war schlicht falsch.
+    const looksMissing = /schema cache|does not exist|could not find the function/i.test(rpcError);
+    const code = looksMissing ? 'functions_missing' : classifyDatabaseError(rpcError);
+
+    return healthResult(code, {
+      // Tabellen sind nachgewiesen vorhanden - das darf ein spaeterer
+      // RPC-Fehler nicht wieder wegnehmen.
+      schema: true,
+      reachable: code === 'functions_missing',
+      detail: `${DATABASE_HINTS[code]} (${rpcError.slice(0, 140)})`,
     });
   }
 

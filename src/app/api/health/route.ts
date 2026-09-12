@@ -35,7 +35,9 @@ export async function GET(request: NextRequest) {
   if (database.code !== 'ok') {
     nextSteps.push(database.detail ?? 'Datenbank pruefen.');
   }
-  if (inventory && !inventory.ok && !inventory.error) {
+  if (inventory?.error) {
+    nextSteps.push(`Schema-Auskunft nicht verwertbar: ${inventory.error}`);
+  } else if (inventory && !inventory.ok) {
     if (inventory.tables.missing.length > 0) {
       nextSteps.push(`Fehlende Tabellen: ${inventory.tables.missing.join(', ')}`);
     }

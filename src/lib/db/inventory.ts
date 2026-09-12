@@ -23,6 +23,8 @@ export type SchemaInventory = {
   tables: { found: string[]; missing: string[] };
   functions: { found: string[]; missing: string[] };
   error: string | null;
+  /** Diagnose der Rohantwort - ohne sie ist "0 gefunden" nicht deutbar. */
+  source: { status: number | null; topLevelKeys: string[]; pathCount: number } | null;
 };
 
 type OpenApiDocument = { paths?: Record<string, unknown> };
@@ -30,8 +32,9 @@ type OpenApiDocument = { paths?: Record<string, unknown> };
 export async function readSchemaInventory(): Promise<SchemaInventory> {
   const empty = {
     ok: false,
-    tables: { found: [], missing: [...EXPECTED_TABLES] },
-    functions: { found: [], missing: [...EXPECTED_FUNCTIONS] },
+    tables: { found: [] as string[], missing: [...EXPECTED_TABLES] as string[] },
+    functions: { found: [] as string[], missing: [...EXPECTED_FUNCTIONS] as string[] },
+    source: null,
   };
 
   let url: string;
@@ -49,10 +52,29 @@ export async function readSchemaInventory(): Promise<SchemaInventory> {
   });
 
   if (!response.ok) {
-    return { ...empty, error: `PostgREST antwortete mit ${response.error.status}` };
+    return {
+      ...empty,
+      error: `PostgREST antwortete mit ${response.error.status}: ${response.error.message.slice(0, 120)}`,
+      source: { status: response.error.status, topLevelKeys: [], pathCount: 0 },
+    };
   }
 
-  const paths = Object.keys(response.value?.paths ?? {});
+  const document = response.value;
+  const topLevelKeys = document && typeof document === 'object' ? Object.keys(document) : [];
+  const paths = Object.keys(document?.paths ?? {});
+
+  // Leere Antwort heisst NICHT "Schema fehlt" - dann ist nur die Auskunft
+  // selbst nicht verwertbar. Das auseinanderzuhalten ist der ganze Punkt.
+  if (paths.length === 0) {
+    return {
+      ...empty,
+      error:
+        'PostgREST hat kein verwertbares OpenAPI-Dokument geliefert ' +
+        `(Top-Level-Felder: ${topLevelKeys.join(', ') || 'keine'}). ` +
+        'Die Tabellen-/Funktionsliste ist damit unbekannt, nicht leer.',
+      source: { status: 200, topLevelKeys, pathCount: 0 },
+    };
+  }
 
   // Tabellen liegen unter "/<name>", RPCs unter "/rpc/<name>".
   const tables = new Set(
@@ -78,5 +100,6 @@ export async function readSchemaInventory(): Promise<SchemaInventory> {
     tables: { found: [...tableResult.found], missing: [...tableResult.missing] },
     functions: { found: [...functionResult.found], missing: [...functionResult.missing] },
     error: null,
+    source: { status: 200, topLevelKeys, pathCount: paths.length },
   };
 }
