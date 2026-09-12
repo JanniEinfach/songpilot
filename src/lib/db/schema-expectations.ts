@@ -1,0 +1,37 @@
+/**
+ * Was die Migrationen anlegen muessen.
+ *
+ * Bewusst ohne `server-only`, damit tests/db-inventory.test.ts die Listen
+ * gegen die tatsaechlichen SQL-Dateien pruefen kann. Faellt eine Migration
+ * dazu oder weg, schlaegt der Test fehl statt dass die Diagnose still
+ * veraltet.
+ */
+
+export const EXPECTED_TABLES = [
+  'blocklist',
+  'channel_settings',
+  'channels',
+  'eventsub_subscriptions',
+  'now_playing',
+  'oauth_states',
+  'processed_events',
+  'queue_items',
+  'skip_votes',
+] as const;
+
+export const EXPECTED_FUNCTIONS = [
+  'sp_advance',
+  'sp_claim_next',
+  'sp_cleanup',
+  'sp_clear_queue',
+  'sp_due_for_sync',
+  'sp_enqueue',
+  'sp_remove_last',
+  'sp_reorder',
+  'sp_set_status',
+  'sp_stats',
+  'sp_vote_skip',
+] as const;
+
+/** Nur intern verwendete Hilfsfunktionen, die PostgREST nicht ausliefert. */
+export const INTERNAL_FUNCTIONS = ['sp_touch_updated_at'] as const;
