@@ -145,7 +145,7 @@ src/
 ├── middleware.ts                 nonce-CSP + Zugangsschutz
 supabase/migrations/              Schema, Funktionen, RLS
 worker/                           optionaler IRC-Reader (siehe worker/README.md)
-tests/                            233 Tests, inkl. echtem Postgres via PGlite
+tests/                            236 Tests, inkl. echtem Postgres via PGlite
 docs/                             Setup, Deployment, Architektur, OBS, Befehle
 ```
 
@@ -160,7 +160,7 @@ prüft anschließend `/api/health` der Live-URL. Ein roter Test deployt nicht.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
-npm test            # 233 Tests (198 Unit + 35 Postgres-Integration)
+npm test            # 236 Tests (201 Unit + 35 Postgres-Integration)
 npm run build       # Produktionsbuild
 ```
 

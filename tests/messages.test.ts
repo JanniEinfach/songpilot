@@ -72,3 +72,27 @@ describe('normalizeLang', () => {
     expect(normalizeLang(undefined)).toBe('de');
   });
 });
+
+describe('Meldungen zu Links fremder Dienste', () => {
+  it('nennt bei unbekannten Hosts die unterstuetzten Dienste', () => {
+    const text = t('de', 'sr.unknown_service', { host: 'example.com' });
+
+    expect(text).toContain('example.com');
+    expect(text).toContain('Apple Music');
+    expect(text).toContain('YouTube');
+    // Darf NICHT die kryptische Variante sein.
+    expect(text).not.toContain('dieser Seite');
+  });
+
+  it('nennt bei Alben und Playlists Dienst und Typ', () => {
+    const text = t('de', 'sr.unsupported_link', { entity: 'Album', service: 'Apple Music' });
+
+    expect(text).toContain('Album');
+    expect(text).toContain('Apple Music');
+  });
+
+  it('hat beide Meldungen auch auf Englisch', () => {
+    expect(t('en', 'sr.unknown_service', { host: 'x.de' })).toContain('x.de');
+    expect(t('en', 'sr.link_not_found', { title: 'A', service: 'Deezer' })).toContain('Deezer');
+  });
+});

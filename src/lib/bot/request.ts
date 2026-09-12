@@ -114,6 +114,13 @@ export async function addRequest(request: AddRequestInput): Promise<AddRequestOu
   const link = parseMusicLink(raw);
   if (link.kind === 'empty') return reject(tr('sr.usage', { prefix }));
   if (link.kind === 'unsupported') {
+    // Bei einem unbekannten Host ist `entity` der Hostname - "example.com-Links
+    // von dieser Seite gehen nicht" waere Kauderwelsch. Dafuer gibt es eine
+    // eigene, hilfreichere Meldung.
+    if (link.service === 'unbekannt') {
+      return reject(tr('sr.unknown_service', { host: link.entity }));
+    }
+
     return reject(
       tr('sr.unsupported_link', {
         entity: describeEntity(link.entity),

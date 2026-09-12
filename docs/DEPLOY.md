@@ -254,7 +254,7 @@ Linux-Idealbaum nicht erzeugen.
 
 Mit `npm install` respektiert npm das Lockfile fuer alles, was passt, und
 ergaenzt nur die Plattform-Luecken. Die eigentliche Absicherung der Pipeline
-sind ohnehin Typecheck, Lint und die 233 Tests - die laufen vor jedem Deploy
+sind ohnehin Typecheck, Lint und die 236 Tests - die laufen vor jedem Deploy
 und blockieren ihn im Fehlerfall.
 
 Wer echte `npm ci`-Strenge will, muesste das Lockfile auf Linux erzeugen (etwa
