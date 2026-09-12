@@ -136,6 +136,28 @@ export async function listSubscriptions(
   return unwrap(result, 'listSubscriptions');
 }
 
+/**
+ * Status einer Subscription nachziehen.
+ *
+ * Beim Anlegen liefert Twitch immer "webhook_callback_verification_pending" -
+ * die Verifizierung passiert erst danach. Ohne dieses Update stand in unserer
+ * Tabelle dauerhaft "pending", obwohl Twitch die Subscription laengst auf
+ * "enabled" gesetzt hatte.
+ */
+export async function setSubscriptionStatus(
+  subscriptionId: string,
+  status: string,
+): Promise<void> {
+  const result = await db()
+    .from('eventsub_subscriptions')
+    .update({ status })
+    .eq('subscription_id', subscriptionId);
+
+  if (result.error) {
+    throw new Error(`DB-Fehler (setSubscriptionStatus): ${result.error.message}`);
+  }
+}
+
 export async function dropSubscriptions(channelId: string): Promise<void> {
   await db().from('eventsub_subscriptions').delete().eq('channel_id', channelId);
 }

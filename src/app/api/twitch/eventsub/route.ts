@@ -1,7 +1,7 @@
 import { after, type NextRequest } from 'next/server';
 
 import { deriveEventSubSecret } from '@/lib/crypto';
-import { claimEvent } from '@/lib/db/misc';
+import { claimEvent, setSubscriptionStatus } from '@/lib/db/misc';
 import { EVENTSUB_TYPES, looksLikeCommand } from '@/lib/twitch/config';
 import {
   handleChatMessage,
@@ -79,6 +79,19 @@ export async function POST(request: NextRequest) {
 
   // --- Verifizierung der Callback-URL -------------------------------------
   if (messageType === 'webhook_callback_verification') {
+    // Twitch setzt die Subscription direkt nach dieser Antwort auf "enabled".
+    // Unsere Buchhaltung wuerde sonst dauerhaft "pending" anzeigen.
+    const subscriptionId = envelope.subscription?.id;
+    if (subscriptionId) {
+      after(async () => {
+        try {
+          await setSubscriptionStatus(subscriptionId, 'enabled');
+        } catch (error) {
+          log.warn('eventsub.status.update.failed', { error: errorMessage(error) });
+        }
+      });
+    }
+
     return new Response(envelope.challenge ?? '', {
       status: 200,
       headers: { 'Content-Type': 'text/plain' },
@@ -89,6 +102,9 @@ export async function POST(request: NextRequest) {
   if (messageType === 'revocation') {
     after(async () => {
       try {
+        if (envelope.subscription?.id) {
+          await setSubscriptionStatus(envelope.subscription.id, envelope.subscription.status);
+        }
         await handleRevocation(
           broadcasterId,
           envelope.subscription.type,
