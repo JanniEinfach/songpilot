@@ -24,6 +24,8 @@ export type OverlayOptions = {
   refreshMs: number;
   marquee: boolean;
   radius: number;
+  /** Feste Breite in px. 0 = Breite der Browser-Quelle nutzen. */
+  width: number;
 };
 
 export const OVERLAY_DEFAULTS: OverlayOptions = {
@@ -40,6 +42,7 @@ export const OVERLAY_DEFAULTS: OverlayOptions = {
   refreshMs: 2000,
   marquee: true,
   radius: 18,
+  width: 0,
 };
 
 type RawParams = URLSearchParams | Record<string, string | string[] | undefined>;
@@ -120,6 +123,7 @@ export function parseOverlayOptions(params: RawParams): OverlayOptions {
     refreshMs: readInt(params, 'refresh', 1000, 15000, OVERLAY_DEFAULTS.refreshMs),
     marquee: readBool(params, 'marquee', OVERLAY_DEFAULTS.marquee),
     radius: readInt(params, 'radius', 0, 48, OVERLAY_DEFAULTS.radius),
+    width: readInt(params, 'width', 0, 4000, OVERLAY_DEFAULTS.width),
   };
 }
 
@@ -144,6 +148,7 @@ export function buildOverlayUrl(
     refreshMs: 'refresh',
     marquee: 'marquee',
     radius: 'radius',
+    width: 'width',
   };
 
   for (const [key, param] of Object.entries(mapping)) {

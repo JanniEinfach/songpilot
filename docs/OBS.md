@@ -59,6 +59,7 @@
 | `refresh` | `1000`–`15000` | `2000` | Abfrageintervall in ms |
 | `marquee` | `1` / `0` | `1` | lange Titel laufen durch statt abgeschnitten |
 | `radius` | `0`–`48` | `18` | Eckenrundung in px |
+| `width` | `0`–`4000` | `0` | feste Breite in px; `0` = Breite der OBS-Quelle |
 
 `#` muss in URLs als `%23` geschrieben werden. Ungültige Werte werden ignoriert
 und durch den Standard ersetzt – ein kaputter Parameter macht das Overlay nie leer.
@@ -96,6 +97,12 @@ https://<domain>/overlay/<token>?layout=queue&queue=5&theme=dark
 
 ## Praxis-Tipps
 
+**Die Größe ist stabil.** Das Overlay füllt die Browser-Quelle immer vollständig
+aus. Es ändert seine Abmessungen weder beim Songwechsel noch wenn die
+„Wunsch von"-Zeile fehlt – für diese Zeile bleibt der Platz reserviert. Die
+Größe legst du ausschließlich über die Quellengröße in OBS fest (oder mit
+`?width=` auf einen festen Pixelwert).
+
 **Größe statt `scale`.** Die Browser-Quelle in OBS auf die Zielgröße stellen und
 `scale` nur zum Feintuning nutzen – sonst wird Text unscharf.
 
@@ -111,9 +118,11 @@ an. Fünf Kopien derselben URL erzeugen fünfmal so viele Aufrufe, ohne Mehrwert
 Für mehrere Szenen: **eine** Browser-Quelle anlegen und als *Quelle referenzieren*
 in andere Szenen einfügen.
 
-**Overlay zu = Queue steht?** Nein. Der Minuten-Cron übernimmt (auf Vercel Hobby
-allerdings nur täglich, siehe [DEPLOY.md](DEPLOY.md)). Wenn du ohne Overlay
-streamst, lohnt ein externer Aufruf von `/api/cron/sync`.
+**Overlay zu = Queue steht?** Teilweise. Das offene Dashboard treibt den Sync
+ebenfalls an. Ist beides zu, springt nur noch der Cron ein – und der läuft auf
+Vercel Hobby nur **einmal täglich** (feinere Ausdrücke lehnt Vercel beim Deploy
+ab). Wenn du ohne Overlay und ohne Dashboard streamst, richte den externen
+Aufruf von `/api/cron/sync` ein, siehe [DEPLOY.md](DEPLOY.md) Abschnitt 6.
 
 **Was, wenn Spotify nicht läuft?** Das Overlay zeigt statt eines leeren Kastens
 den Grund: „Kein aktives Spotify-Gerät“, „Spotify Premium erforderlich“ oder

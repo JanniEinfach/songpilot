@@ -47,6 +47,7 @@ describe('parseOverlayOptions', () => {
       refresh: '4000',
       marquee: '0',
       radius: '0',
+      width: '640',
     });
 
     expect(parseOverlayOptions(params)).toEqual({
@@ -63,6 +64,7 @@ describe('parseOverlayOptions', () => {
       refreshMs: 4000,
       marquee: false,
       radius: 0,
+      width: 640,
     });
   });
 
@@ -91,6 +93,16 @@ describe('parseOverlayOptions', () => {
 
     expect(options.queueCount).toBe(OVERLAY_DEFAULTS.queueCount);
     expect(options.scale).toBe(OVERLAY_DEFAULTS.scale);
+  });
+
+  it('nutzt ohne width die Breite der Browser-Quelle', () => {
+    // 0 bedeutet: keine feste Breite setzen, die Quelle gibt sie vor. Wichtig,
+    // weil eine inhaltsabhaengige Breite das Overlay bei jedem Trackwechsel
+    // die Groesse aendern liesse.
+    expect(parseOverlayOptions(new URLSearchParams()).width).toBe(0);
+    expect(parseOverlayOptions(new URLSearchParams({ width: '720' })).width).toBe(720);
+    expect(parseOverlayOptions(new URLSearchParams({ width: '99999' })).width).toBe(4000);
+    expect(parseOverlayOptions(new URLSearchParams({ width: 'breit' })).width).toBe(0);
   });
 
   it('zeigt beim Queue-Layout auch ohne ?queue= Einträge', () => {

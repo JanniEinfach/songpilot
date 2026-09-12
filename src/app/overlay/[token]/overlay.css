@@ -36,6 +36,13 @@ body::after {
   transform-origin: top left;
 }
 
+.ov-stack {
+  display: grid;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+}
+
 .ov-root[data-align='center'] {
   justify-content: center;
   transform-origin: top center;
@@ -75,7 +82,13 @@ body::after {
   grid-template-columns: auto 1fr;
   gap: 14px;
   align-items: center;
-  max-width: 560px;
+  /* Feste Groesse: ohne width:100% schrumpft ein Grid auf seinen Inhalt -
+     jeder Songtitel ergaebe dann eine andere Breite, und das Overlay
+     "zappelt" bei jedem Trackwechsel. */
+  width: 100%;
+  max-width: var(--ov-max, 560px);
+  box-sizing: border-box;
+  min-height: var(--ov-min-height, 0);
   padding: 12px;
   border: 1px solid var(--ov-line);
   border-radius: var(--ov-radius);
@@ -195,13 +208,26 @@ body::after {
   color: var(--ov-fg-dim);
 }
 
+/* Ohne Cover entfaellt die Spalte ganz, statt eine leere zu behalten. */
+.ov-card[data-art='0'] {
+  grid-template-columns: 1fr;
+}
+
+/* Platz fuer die Wunsch-von-Zeile bleibt reserviert, auch wenn gerade kein
+   Name da ist - sonst springt die Hoehe bei jedem Trackwechsel. */
+.ov-requester[data-empty='1'] {
+  visibility: hidden;
+}
+
 /* ------------------------------------------------------------------- Bar --- */
 
 .ov-bar {
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: 680px;
+  width: 100%;
+  max-width: var(--ov-max, 680px);
+  box-sizing: border-box;
   padding: 8px 14px 8px 8px;
   border: 1px solid var(--ov-line);
   border-radius: 99px;
@@ -236,6 +262,8 @@ body::after {
 /* ------------------------------------------------------------------ Text --- */
 
 .ov-text {
+  width: 100%;
+  max-width: var(--ov-max, 680px);
   font-size: 1.5rem;
   font-weight: 660;
   letter-spacing: -0.02em;
@@ -255,7 +283,8 @@ body::after {
 .ov-queue {
   display: grid;
   gap: 6px;
-  width: min(100%, 360px);
+  width: 100%;
+  max-width: var(--ov-max, 360px);
   list-style: none;
   margin: 10px 0 0;
   padding: 0;
@@ -321,6 +350,9 @@ body::after {
   display: flex;
   align-items: center;
   gap: 9px;
+  width: 100%;
+  max-width: var(--ov-max, 560px);
+  box-sizing: border-box;
   padding: 9px 15px;
   border: 1px solid var(--ov-line);
   border-radius: 99px;
@@ -344,14 +376,16 @@ body::after {
 
 /* ------------------------------------------------------------- Keyframes --- */
 
+/* Bewusst ohne scale(): eine skalierende Einblendung sieht im Overlay wie ein
+   Groessensprung aus - genau der Eindruck, der hier vermieden werden soll. */
 @keyframes ov-enter {
   from {
     opacity: 0;
-    transform: translate3d(0, 12px, 0) scale(0.985);
+    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 

@@ -134,6 +134,9 @@ export default function OverlayClient({ token, options }: Props) {
     ['--ov-accent' as string]: options.accent,
     ['--ov-radius' as string]: `${options.radius}px`,
     ['--ov-progress' as string]: progress.toFixed(4),
+    // 0 = Breite der Browser-Quelle nutzen. Ohne feste Breite schrumpft die
+    // Karte auf ihren Inhalt und wechselt mit jedem Songtitel die Groesse.
+    ...(options.width > 0 ? { ['--ov-max' as string]: `${options.width}px` } : {}),
     transform: options.scale === 1 ? undefined : `scale(${options.scale})`,
   };
 
@@ -151,7 +154,7 @@ export default function OverlayClient({ token, options }: Props) {
       data-align={options.align}
       style={rootStyle}
     >
-      <div style={{ display: 'grid', gap: 0, minWidth: 0, maxWidth: '100%' }}>
+      <div className="ov-stack">
         {showIdle ? (
           <div className="ov-idle">
             <span className="ov-idle__pulse" aria-hidden />
@@ -213,7 +216,7 @@ function CardLayout({
   elapsedMs: number;
 }) {
   return (
-    <div className="ov-card" key={track.id}>
+    <div className="ov-card" data-art={options.showArt ? '1' : '0'} key={track.id}>
       {track.cover && (
         <div
           className="ov-card__glow"
@@ -228,7 +231,7 @@ function CardLayout({
         />
       )}
 
-      {options.showArt ? <Cover track={track} size={72} /> : <span />}
+      {options.showArt ? <Cover track={track} size={72} /> : null}
 
       <div className="ov-info">
         {options.marquee ? (
@@ -241,8 +244,12 @@ function CardLayout({
         <div className="ov-artist ov-clip">
           <span>{track.artist}</span>
         </div>
-        {options.showRequester && track.requestedBy && (
-          <div className="ov-requester">Wunsch von @{track.requestedBy}</div>
+        {options.showRequester && (
+          // Immer gerendert, damit die Hoehe konstant bleibt: ohne Namen wird
+          // die Zeile nur unsichtbar geschaltet, nicht entfernt.
+          <div className="ov-requester" data-empty={track.requestedBy ? '0' : '1'}>
+            Wunsch von @{track.requestedBy ?? '—'}
+          </div>
         )}
       </div>
 

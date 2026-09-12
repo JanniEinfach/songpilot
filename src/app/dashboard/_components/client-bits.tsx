@@ -106,6 +106,7 @@ export function OverlayConfigurator({ baseUrl, token }: { baseUrl: string; token
   const [accent, setAccent] = useState('#1ed760');
   const [queueCount, setQueueCount] = useState(0);
   const [hideIdle, setHideIdle] = useState(false);
+  const [width, setWidth] = useState(0);
 
   const params = new URLSearchParams();
   if (layout !== 'card') params.set('layout', layout);
@@ -113,6 +114,7 @@ export function OverlayConfigurator({ baseUrl, token }: { baseUrl: string; token
   if (accent.toLowerCase() !== '#1ed760') params.set('accent', accent);
   if (queueCount > 0) params.set('queue', String(queueCount));
   if (hideIdle) params.set('hideIdle', '1');
+  if (width > 0) params.set('width', String(width));
 
   const query = params.toString();
   const url = `${baseUrl}/overlay/${token}${query ? `?${query}` : ''}`;
@@ -149,6 +151,26 @@ export function OverlayConfigurator({ baseUrl, token }: { baseUrl: string; token
             onChange={(event) => setAccent(event.target.value)}
             placeholder="#1ed760"
           />
+        </div>
+
+        <div className="field">
+          <label htmlFor="ov-width">Breite</label>
+          <select
+            id="ov-width"
+            value={width}
+            onChange={(event) => setWidth(Number(event.target.value))}
+          >
+            <option value={0}>Breite der OBS-Quelle nutzen</option>
+            {[380, 460, 560, 640, 720, 900].map((value) => (
+              <option key={value} value={value}>
+                {value} px fest
+              </option>
+            ))}
+          </select>
+          <span className="hint">
+            Das Overlay füllt die Quelle immer vollständig aus – die Größe ändert sich also
+            nicht mehr mit der Länge des Songtitels.
+          </span>
         </div>
 
         <div className="field">
@@ -196,8 +218,9 @@ export function OverlayConfigurator({ baseUrl, token }: { baseUrl: string; token
         />
       </div>
       <p className="hint">
-        Empfohlene Größe in OBS: 600 × 200 (Card), 700 × 80 (Balken), 400 × 300 (Queue).
+        Empfohlene Größe in OBS: 600 × 200 (Card), 700 × 80 (Balken), 400 × 320 (Queue).
         Haken bei „Transparenter Hintergrund“ nicht nötig – die Seite ist transparent.
+        Die Quellengröße bestimmt die Overlay-Größe; sie bleibt bei jedem Songwechsel gleich.
       </p>
     </div>
   );
