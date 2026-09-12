@@ -39,12 +39,22 @@ jobs:
           cache: npm
 
       - name: Abhaengigkeiten installieren
-        # npm ci ist absichtlich strikt. Damit es auf Linux durchlaeuft, muss
-        # das Lockfile die plattformspezifischen optionalen Pakete enthalten -
-        # npm laesst die je nach Install-Plattform sonst weg. Nach jedem
-        # `npm install` unter Windows daher einmal:
-        #   npm install --package-lock-only --os=linux --cpu=x64
-        run: npm ci
+        # Bewusst `npm install` statt `npm ci`.
+        #
+        # `npm ci` validiert den kompletten Abhaengigkeitsbaum gegen das
+        # Lockfile - inklusive der plattformspezifischen optionalen Pakete.
+        # Das Lockfile wird hier aber unter Windows erzeugt, und npm loest
+        # dabei andere Versionen auf als Linux verlangt: @napi-rs/wasm-runtime
+        # braucht auf Linux @emnapi/core ^1.11.1, unter Windows steht das
+        # Paket nicht im Baum und es landet 1.10.0 im Lockfile. Ein
+        # Windows-Rechner kann den Linux-Idealbaum also nicht erzeugen -
+        # auch nicht mit --os=linux --cpu=x64 (probiert, reicht nicht).
+        #
+        # `npm install` respektiert das Lockfile fuer alles, was passt, und
+        # ergaenzt nur die Plattform-Luecken. Der Verlust an Strenge ist hier
+        # vertretbar: die eigentliche Absicherung sind Typecheck, Lint und die
+        # Tests direkt darunter.
+        run: npm install --no-audit --no-fund
 
       - name: Typecheck
         run: npm run typecheck

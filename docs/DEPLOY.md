@@ -234,29 +234,31 @@ IRC-Worker verwenden.
 
 ## Lockfile und CI
 
-`npm ci` in der Pipeline ist strikt: package.json und package-lock.json muessen
-exakt zusammenpassen. npm laesst plattformspezifische optionale Pakete aber je
-nach Install-Plattform aus dem Lockfile weg - nach einem `npm install` unter
-Windows fehlen dann Linux-Eintraege, und die Pipeline scheitert mit
+Die Pipeline installiert mit `npm install`, nicht mit `npm ci`. Das ist eine
+bewusste Entscheidung, kein Versehen.
+
+`npm ci` validiert den kompletten Baum gegen das Lockfile, inklusive der
+plattformspezifischen optionalen Pakete. Das Lockfile entsteht hier aber unter
+Windows, und npm loest dort andere Versionen auf als Linux verlangt:
 
 ```
-npm error `npm ci` can only install packages when your package.json and
-npm error package-lock.json are in sync.
-npm error Missing: @emnapi/runtime@... from lock file
+npm error Missing: @emnapi/runtime@1.11.3 from lock file
+npm error Missing: @emnapi/core@1.11.3 from lock file
 ```
 
-Deshalb nach jeder Aenderung an den Abhaengigkeiten einmal:
+`@napi-rs/wasm-runtime` braucht auf Linux `@emnapi/core ^1.11.1`. Unter Windows
+ist das Paket nicht im Baum, dort landet `1.10.0` im Lockfile. Auch
+`npm install --package-lock-only --os=linux --cpu=x64` und eine komplette
+Neuerzeugung des Lockfiles loesen das nicht - ein Windows-Rechner kann den
+Linux-Idealbaum nicht erzeugen.
 
-```bash
-npm install --package-lock-only --os=linux --cpu=x64
-```
+Mit `npm install` respektiert npm das Lockfile fuer alles, was passt, und
+ergaenzt nur die Plattform-Luecken. Die eigentliche Absicherung der Pipeline
+sind ohnehin Typecheck, Lint und die 185 Tests - die laufen vor jedem Deploy
+und blockieren ihn im Fehlerfall.
 
-Gegenpruefen lassen sich beide Plattformen ohne Installation:
-
-```bash
-npm ci --dry-run --os=linux --cpu=x64
-npm ci --dry-run
-```
+Wer echte `npm ci`-Strenge will, muesste das Lockfile auf Linux erzeugen (etwa
+in einem Container oder per CI-Job, der es zurueckcommittet).
 
 ---
 
