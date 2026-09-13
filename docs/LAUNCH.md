@@ -69,8 +69,8 @@ richtigen Weg gezeigt. Du musst niemanden manuell freischalten.
 
 ## 3. Warum SongPilot nichts kosten darf
 
-Kurz: **Geld für den Bot zu verlangen, verbietet Spotify.** Nicht "ist heikel",
-sondern steht so in der Developer Policy, Abschnitt IV:
+Kurz: **Innerhalb von SongPilot Geld zu nehmen, verbietet Spotify.** Nicht "ist
+heikel", sondern steht so in der Developer Policy, Abschnitt IV:
 
 > Except for the limited commercial uses for Non-Streaming SDAs (set out below)
 > commercial uses are not permitted for SDAs. Some examples of commercial uses
@@ -82,16 +82,52 @@ sondern steht so in der Developer Policy, Abschnitt IV:
 >
 > — [Spotify Developer Policy](https://developer.spotify.com/policy), Stand 15. Mai 2025
 
-Die Ausnahme gilt nur für *Non-Streaming SDAs*. SongPilot ist keins: die App
-steuert die Wiedergabe von Tonaufnahmen und verlangt deshalb Premium — genau
-die Eigenschaft, an der dieselbe Regel Streaming festmacht.
+Die Ausnahme gilt nur für *Non-Streaming SDAs*. Die Developer Terms definieren
+das so, dass für SongPilot kein Spielraum bleibt:
 
-"5 € dafür, dass jemand den Bot nutzen kann" ist damit wörtlich *sale of access
-to a Streaming SDA*. Der Preis spielt keine Rolle, auch 1 € wäre es.
+> **"Streaming"** means using the Spotify Platform to enable playback of sound
+> recordings available through the Spotify Service, **including using the Spotify
+> Platform to control a background Spotify application.**
+>
+> **"Streaming SDA"** is an SDA […] that provides Streaming functionality or some
+> subset of Streaming functionality, **regardless of whether it also provides
+> additional functionality.**
+>
+> **"Non-Streaming SDA"** is an SDA that does **not** provide **any** Streaming
+> functionality.
+>
+> — [Spotify Developer Terms](https://developer.spotify.com/terms), Version 10, Abschnitt II
 
-**Was passiert, wenn Spotify es bemerkt:** Entzug des API-Zugriffs. Nicht nur
-für die Plattform-App, sondern potenziell für alles, was mit dem Konto
-zusammenhängt. Du hättest dann zahlende Kunden ohne Produkt.
+„Control a background Spotify application" ist wörtlich das, was SongPilot tut:
+`user-modify-playback-state`, also Queue, Play, Pause, Skip. SongPilot ist damit
+zweifelsfrei ein Streaming SDA.
+
+Der Zusatz **"regardless of whether it also provides additional functionality"**
+schließt auch die naheliegende Hoffnung aus, man könne einen Teil des Produkts
+getrennt verkaufen. Es gibt keine Aufteilung in „der Spotify-Teil ist kostenlos,
+der Twitch-Teil kostet". Die Einstufung gilt für die Anwendung als Ganzes.
+
+### Betrifft das auch eine kostenpflichtige Zusatzfunktion?
+
+Ja. Das war die konkrete Idee: der Bot läuft für alle kostenlos unter einem
+gemeinsamen Account, und wer seinen **eigenen Bot-Namen** im Chat haben will,
+zahlt einmalig 5 €. Die Funktion selbst hat mit Spotify nichts zu tun — sie
+entscheidet nur, welcher Twitch-Account die Nachricht schreibt.
+
+Trotzdem greift dieselbe Regel, aus zwei Gründen:
+
+1. Verboten ist **"any e-commerce (e.g., in-app payment or monetization)
+   initiated via a Streaming SDA"** — nicht „Monetarisierung von
+   Spotify-Inhalten". Maßgeblich ist, *worüber* die Zahlung ausgelöst wird,
+   nicht *wofür*.
+2. Die Einstufung als Streaming SDA gilt laut Definition ausdrücklich
+   unabhängig davon, welche weiteren Funktionen die Anwendung sonst noch hat.
+
+Eine bezahlte Zusatzfunktion innerhalb von SongPilot ist damit genau der
+gelistete Fall „in-app payment".
+
+**Die Funktion selbst ist davon nicht betroffen** — eigene Bot-Accounts pro
+Kanal darf SongPilot anbieten. Nur eben nicht gegen Geld.
 
 ### Und das Trinkgeld?
 
@@ -121,6 +157,7 @@ Ganze in die verbotene Kategorie.
 | 5 € pro Nutzer / Abo / "Pro"-Version | Nein. Siehe oben. |
 | Werbung auf der SongPilot-Seite | Nein — "sale of advertising … on the Streaming SDA itself". |
 | Bezahlte Einrichtung als Dienstleistung | Faktisch dasselbe wie Zugang verkaufen. Finger weg. |
+| Kostenpflichtige Zusatzfunktion (z. B. eigener Bot-Name) | Nein — "in-app payment … initiated via a Streaming SDA". |
 
 ### Was zusätzlich dranhinge (falls du es je erwägst)
 
