@@ -10,7 +10,7 @@ fertigen Texte für die Ankündigung.
 | Schritt | Warum | Status prüfen |
 |---|---|---|
 | `LEGAL_NAME`, `LEGAL_ADDRESS`, `LEGAL_EMAIL` setzen | Anbieterkennzeichnung ist Pflicht, sobald das Angebot öffentlich beworben wird (§ 5 DDG). Ohne die Werte sagt `/rechtliches` das offen. | `/rechtliches` aufrufen |
-| `SUPPORT_URL` setzen | Sonst fehlt der Unterstützen-Knopf komplett (Absicht, kein Fehler). | Startseite unten |
+| `SUPPORT_URL` setzen | Sonst fehlt der Trinkgeld-Knopf komplett (Absicht, kein Fehler). | Startseite unten |
 | `/api/health?deep=1` grün | Tabellen und Funktionen vollständig. | `ok: true` |
 
 Alle vier auf einmal – Werte anpassen:
@@ -151,7 +151,7 @@ songpilot.vercel.app
 
 ```
 Weil ich es für meinen eigenen Stream gebaut habe und Hosting auf dem Tarif
-nichts extra kostet. Es gibt einen Unterstützen-Knopf, freiwillig, ohne
+nichts extra kostet. Es gibt einen Trinkgeld-Knopf, freiwillig, ohne
 Gegenleistung – alle Funktionen bleiben für alle offen.
 ```
 

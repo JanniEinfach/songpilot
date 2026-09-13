@@ -65,10 +65,18 @@ function tierHref(base: string, amount: number): string {
   return base.includes('revolut.me/') ? `${base}/${amount}eur` : base;
 }
 
+/**
+ * Die Beschriftungen sind mit Absicht unverbindlich gehalten.
+ *
+ * "15 EUR - bringt die naechste Funktion voran" klang nach gekaufter Leistung.
+ * Genau dieser Eindruck macht aus einem Trinkgeld ein Entgelt, und damit aus
+ * einer Zuwendung ein Geschaeft. Die Stufen ordnen den Betrag jetzt nur noch
+ * ein, statt etwas dafuer in Aussicht zu stellen.
+ */
 export const SUPPORT_TIERS: readonly Omit<SupportTier, 'href'>[] = [
-  { amount: 3, label: 'Kaffee', note: 'für einen Abend Bugfixing' },
-  { amount: 7, label: 'Hosting', note: 'trägt einen Monat Betrieb' },
-  { amount: 15, label: 'Feature', note: 'bringt die nächste Funktion voran' },
+  { amount: 3, label: 'Kaffee', note: 'für die Nachtschicht' },
+  { amount: 7, label: 'Runde', note: 'ungefähr ein Monat Serverkosten' },
+  { amount: 15, label: 'Großzügig', note: 'davon lebt so ein Projekt länger' },
 ] as const;
 
 export function supportTiers(): SupportTier[] {

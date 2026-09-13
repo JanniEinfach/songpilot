@@ -20,7 +20,8 @@
     "worker": "node worker/index.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "db:find-host": "node scripts/find-db-host.mjs",
-    "env:public": "node scripts/set-public-env.mjs"
+    "env:public": "node scripts/set-public-env.mjs",
+    "bot:token": "node scripts/bot-token.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.58.0",

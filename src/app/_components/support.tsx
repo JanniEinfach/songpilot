@@ -1,11 +1,14 @@
 import { supportTiers, supportUrl } from '@/lib/support';
 
 /**
- * "SongPilot unterstuetzen".
+ * Trinkgeld.
  *
- * Drei Regeln, die diese Komponente absichtlich einhaelt:
- *  1. Keine Gegenleistung. Kein Badge, keine Extras, keine Prioritaet - sonst
- *     waere es kein freiwilliger Beitrag mehr, sondern ein Verkauf.
+ * Die Wortwahl ist keine Kosmetik, sondern der Unterschied zwischen einer
+ * freiwilligen Zuwendung und einem Verkauf. Sobald ein Betrag an eine konkrete
+ * Leistung gekoppelt ist - Freischaltung, Vorrang, Extras - ist es Entgelt,
+ * mit allem was daran haengt. Deshalb halten wir hier drei Regeln ein:
+ *
+ *  1. Keine Gegenleistung. Kein Badge, keine Extras, keine Prioritaet.
  *  2. Niemals im Overlay. Was in OBS liegt, geht auf den Stream.
  *  3. Faellt vollstaendig weg, wenn SUPPORT_URL nicht gesetzt ist.
  */
@@ -27,14 +30,14 @@ export function SupportCard({ compact = false }: { compact?: boolean }) {
       }}
     >
       <div>
-        <p className="eyebrow">Freiwillig</p>
+        <p className="eyebrow">Trinkgeld</p>
         <h2
           style={{
             fontSize: compact ? 'var(--step-1)' : 'var(--step-2)',
             marginBlock: '0.45rem 0.5rem',
           }}
         >
-          SongPilot unterstützen
+          Ein Trinkgeld dalassen
         </h2>
         <p
           style={{
@@ -44,8 +47,10 @@ export function SupportCard({ compact = false }: { compact?: boolean }) {
             color: 'var(--color-ink-3)',
           }}
         >
-          SongPilot ist kostenlos und bleibt es. Wenn es dir Arbeit abnimmt, hilft ein Beitrag
-          beim Betrieb und bei der Weiterentwicklung.
+          Genau wie im Lokal: freiwillig, hinterher, und nur wenn es dir gefallen hat.
+          SongPilot läuft vollständig ohne – ein Trinkgeld schaltet nichts frei und
+          ändert für dich gar nichts. Es landet direkt bei mir und deckt Betrieb und
+          Weiterentwicklung.
         </p>
       </div>
 
@@ -69,20 +74,21 @@ export function SupportCard({ compact = false }: { compact?: boolean }) {
       </div>
 
       <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--color-ink-4)' }}>
-        Ohne Gegenleistung: alle Funktionen bleiben für alle offen, mit und ohne Beitrag.
+        Kein Kaufpreis, kein Abo, keine Gegenleistung – alle Funktionen bleiben für alle
+        offen, mit und ohne Trinkgeld.
       </p>
     </section>
   );
 }
 
-/** Ein Satz fuer die Fusszeile - unaufdringlich, aber dauerhaft erreichbar. */
+/** Ein Wort fuer die Fusszeile - unaufdringlich, aber dauerhaft erreichbar. */
 export function SupportLink() {
   const base = supportUrl();
   if (!base) return null;
 
   return (
     <a href={base} {...LINK_PROPS} style={{ textDecoration: 'underline' }}>
-      SongPilot unterstützen
+      Trinkgeld dalassen
     </a>
   );
 }

@@ -168,12 +168,13 @@ export default function LegalPage() {
             </p>
           </Section>
 
-          <Section title="Freiwillige Unterstützung">
+          <Section title="Trinkgeld">
             <p style={{ margin: 0 }}>
-              Beiträge über den Unterstützen-Knopf sind freiwillige Zuwendungen ohne
-              Gegenleistung. Sie schalten keine Funktionen frei und begründen keinen Anspruch
-              auf Support oder Verfügbarkeit. Eine Spendenquittung kann nicht ausgestellt
-              werden.
+              Beträge über den Trinkgeld-Knopf sind freiwillige Zuwendungen ohne
+              Gegenleistung. Sie sind kein Kaufpreis und kein Abonnement, schalten keine
+              Funktionen frei und begründen keinen Anspruch auf Support, Wartung oder
+              Verfügbarkeit. Es entsteht dadurch kein Vertragsverhältnis. Eine
+              Spendenquittung kann nicht ausgestellt werden.
             </p>
           </Section>
         </div>

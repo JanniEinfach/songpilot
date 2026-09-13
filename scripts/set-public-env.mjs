@@ -18,37 +18,10 @@
  * mit demselben Namen wuerde sonst zu einem Deployment-Fehler fuehren.
  */
 
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+import { setProductionEnv } from './lib/vercel-env.mjs';
 
 /** Nur diese Namen sind erlaubt - Tippfehler landen sonst still im Projekt. */
 const ALLOWED = new Set(['SUPPORT_URL', 'LEGAL_NAME', 'LEGAL_ADDRESS', 'LEGAL_EMAIL']);
-
-function readSecrets() {
-  let text;
-  try {
-    text = readFileSync(join(ROOT, '.deploy-secrets'), 'utf8');
-  } catch {
-    console.error('.deploy-secrets nicht gefunden. Ohne Token geht es nicht.');
-    process.exit(1);
-  }
-
-  const out = {};
-  for (const line of text.split(/\r?\n/)) {
-    const match = line.match(/^([A-Z_0-9]+)=(.*)$/);
-    if (match) out[match[1]] = match[2].trim();
-  }
-  return out;
-}
-
-function readProject() {
-  const raw = readFileSync(join(ROOT, '.vercel/project.json'), 'utf8');
-  const { projectId, orgId } = JSON.parse(raw);
-  return { projectId, teamId: orgId };
-}
 
 const pairs = process.argv.slice(2).map((arg) => {
   const index = arg.indexOf('=');
@@ -61,7 +34,7 @@ const pairs = process.argv.slice(2).map((arg) => {
 
 if (pairs.length === 0) {
   console.error('Nichts zu tun. Beispiel:');
-  console.error('  node scripts/set-public-env.mjs SUPPORT_URL=https://revolut.me/deinname');
+  console.error('  npm run env:public -- SUPPORT_URL=https://revolut.me/deinname');
   process.exit(1);
 }
 
@@ -73,45 +46,11 @@ for (const { key } of pairs) {
   }
 }
 
-const token = readSecrets().VERCEL_TOKEN;
-if (!token) {
-  console.error('VERCEL_TOKEN fehlt in .deploy-secrets.');
+try {
+  await setProductionEnv(Object.fromEntries(pairs.map((p) => [p.key, p.value])));
+} catch (error) {
+  console.error(error.message);
   process.exit(1);
-}
-
-const { projectId, teamId } = readProject();
-const base = `https://api.vercel.com/v10/projects/${projectId}/env`;
-const suffix = `?teamId=${teamId}`;
-const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-
-const existing = await fetch(`${base}${suffix}`, { headers }).then((r) => r.json());
-if (existing.error) {
-  console.error(`Vercel: ${existing.error.message}`);
-  process.exit(1);
-}
-
-for (const { key, value } of pairs) {
-  // Gleichnamige Eintraege zuerst entfernen.
-  for (const entry of existing.envs ?? []) {
-    if (entry.key === key && entry.target?.includes('production')) {
-      await fetch(`${base}/${entry.id}${suffix}`, { method: 'DELETE', headers });
-    }
-  }
-
-  const response = await fetch(`${base}${suffix}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ key, value, type: 'plain', target: ['production'] }),
-  });
-  const body = await response.json();
-
-  if (body.error) {
-    console.error(`  ${key}: FEHLER - ${body.error.message}`);
-    process.exit(1);
-  }
-
-  // Werte nie ausgeben - nur die Laenge, damit man Tippfehler bemerkt.
-  console.log(`  ${key}: gesetzt (${value.length} Zeichen)`);
 }
 
 console.log('\nFertig. Damit es greift, muss einmal neu deployt werden:');
