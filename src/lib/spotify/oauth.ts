@@ -4,7 +4,7 @@ import { appUrl, env } from '@/env';
 import { decryptSecret } from '@/lib/crypto';
 import type { ChannelRow } from '@/lib/db/types';
 import { SPOTIFY_ACCOUNTS_BASE, SPOTIFY_SCOPES } from '@/lib/spotify/config';
-import { requestJson } from '@/lib/util/http';
+import { requestJson, type HttpError } from '@/lib/util/http';
 import { err, ok, type Result } from '@/lib/util/result';
 
 export type SpotifyTokenSet = {
@@ -95,19 +95,44 @@ export async function exchangeSpotifyCode(
   });
 }
 
+/**
+ * Ist das Refresh-Token endgueltig hinueber?
+ *
+ * Spotify antwortet mit `invalid_grant`, sobald der Streamer den Zugriff in
+ * seinem Konto entzogen hat oder die zugehoerige App geloescht wurde. Das geht
+ * nie von selbst wieder weg - im Gegensatz zu 429, 5xx oder Netzwerkfehlern.
+ *
+ * Die Unterscheidung ist wichtig genug fuer eine eigene Funktion: wer hier zu
+ * grosszuegig prueft, loescht bei einer Spotify-Stoerung die Verbindungen
+ * aller Kanaele auf einmal.
+ */
+export function isInvalidGrant(error: Pick<HttpError, 'status' | 'message'> & { code?: string }): boolean {
+  // Nur 4xx kommt infrage. 5xx und 0 (Netzwerk) sind voruebergehend.
+  if (error.status < 400 || error.status >= 500) return false;
+
+  if (error.code?.toLowerCase() === 'invalid_grant') return true;
+
+  const message = (error.message ?? '').toLowerCase();
+  return message.includes('invalid_grant') || message.includes('refresh token revoked');
+}
+
 export async function refreshSpotifyToken(
   refreshToken: string,
   clientId: string,
   clientSecret: string,
-): Promise<Result<SpotifyTokenSet, string>> {
+): Promise<Result<SpotifyTokenSet, HttpError>> {
   const response = await requestJson<TokenResponse>(`${SPOTIFY_ACCOUNTS_BASE}/api/token`, {
     method: 'POST',
     headers: { Authorization: basicAuth(clientId, clientSecret) },
     form: { grant_type: 'refresh_token', refresh_token: refreshToken },
   });
 
-  if (!response.ok) return err(`Spotify-Refresh fehlgeschlagen: ${response.error.message}`);
-  if (!response.value) return err('Spotify hat eine leere Refresh-Antwort geliefert.');
+  // Der Fehler wird unveraendert durchgereicht: der Aufrufer muss
+  // `invalid_grant` von einer Stoerung unterscheiden koennen.
+  if (!response.ok) return err(response.error);
+  if (!response.value) {
+    return err({ status: 502, message: 'Spotify hat eine leere Refresh-Antwort geliefert.' });
+  }
 
   return ok({
     accessToken: response.value.access_token,

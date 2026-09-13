@@ -9,7 +9,7 @@ import {
   updateChannel,
 } from '@/lib/db/channels';
 import type { ChannelRow } from '@/lib/db/types';
-import { getAppAccessToken, refreshTwitchToken } from '@/lib/twitch/oauth';
+import { getAppAccessToken, isTwitchAuthGone, refreshTwitchToken } from '@/lib/twitch/oauth';
 import { requestJson } from '@/lib/util/http';
 import { log } from '@/lib/util/log';
 import { sleep } from '@/lib/util/misc';
@@ -60,10 +60,24 @@ export async function getChannelTwitchToken(
 
     const refreshed = await refreshTwitchToken(refreshToken);
     if (!refreshed.ok) {
-      await updateChannel(channel.id, {
-        eventsub_error: 'Twitch-Anmeldung abgelaufen. Bitte neu verbinden.',
+      // Nur bei einer echten Absage warnen. Ein Twitch-Ausfall (5xx) oder ein
+      // Netzwerkfehler darf keine Aufforderung zum Neuverbinden erzeugen -
+      // und schon gar nicht eine echte EventSub-Fehlermeldung ueberschreiben.
+      if (isTwitchAuthGone(refreshed.error)) {
+        log.warn('twitch.token.revoked', { channelId: channel.id, status: refreshed.error.status });
+        await updateChannel(channel.id, {
+          eventsub_ready: false,
+          eventsub_error: 'Twitch-Anmeldung abgelaufen. Bitte neu anmelden.',
+        });
+        return err('Twitch-Anmeldung abgelaufen. Bitte neu anmelden.');
+      }
+
+      log.warn('twitch.token.refresh.failed', {
+        channelId: channel.id,
+        status: refreshed.error.status,
+        error: refreshed.error.message,
       });
-      return err(refreshed.error);
+      return err(refreshed.error.message);
     }
 
     await updateChannel(channel.id, {
@@ -103,7 +117,7 @@ export async function getBotIdentity(): Promise<Result<{ userId: string; token: 
   if (!refreshToken) return err('Kein Bot-Account konfiguriert (BOT_TWITCH_REFRESH_TOKEN).');
 
   const refreshed = await refreshTwitchToken(refreshToken);
-  if (!refreshed.ok) return err(refreshed.error);
+  if (!refreshed.ok) return err(`Bot-Token-Refresh fehlgeschlagen: ${refreshed.error.message}`);
 
   const validated = await requestJson<{ user_id: string; login: string }>(
     `${TWITCH_ID_BASE}/validate`,

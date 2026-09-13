@@ -8,7 +8,7 @@ import {
   updateChannel,
 } from '@/lib/db/channels';
 import type { ChannelRow } from '@/lib/db/types';
-import { refreshSpotifyToken, spotifyAppFor } from '@/lib/spotify/oauth';
+import { isInvalidGrant, refreshSpotifyToken, spotifyAppFor } from '@/lib/spotify/oauth';
 import { log } from '@/lib/util/log';
 import { sleep } from '@/lib/util/misc';
 import { err, ok, type Result } from '@/lib/util/result';
@@ -59,8 +59,24 @@ export async function getSpotifyToken(channel: ChannelRow): Promise<Result<strin
     );
 
     if (!refreshed.ok) {
-      log.warn('spotify.refresh.failed', { channelId: channel.id, error: refreshed.error });
-      return err(refreshed.error);
+      const error = refreshed.error;
+
+      // Widerrufen heisst: das Token wird nie wieder funktionieren. Wenn es
+      // trotzdem stehen bleibt, meldet das Dashboard weiter "verbunden" und
+      // jeder Wunsch scheitert mit einer Meldung, die niemand deuten kann.
+      // Also aufraeumen - dann steht dort ehrlich "nicht verbunden" samt Knopf.
+      if (isInvalidGrant(error)) {
+        log.warn('spotify.refresh.revoked', { channelId: channel.id, status: error.status });
+        await disconnectSpotify(channel.id);
+        return err('Die Spotify-Verbindung wurde widerrufen. Bitte neu verbinden.');
+      }
+
+      log.warn('spotify.refresh.failed', {
+        channelId: channel.id,
+        status: error.status,
+        error: error.message,
+      });
+      return err(error.message);
     }
 
     await updateChannel(channel.id, {

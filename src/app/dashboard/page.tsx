@@ -7,6 +7,7 @@ import { ConnectionPanel, NowPlayingPanel } from '@/app/dashboard/_components/st
 import { TrustedPanel } from '@/app/dashboard/_components/trusted-panel';
 import { rotateOverlayTokenAction } from '@/app/dashboard/actions';
 import { SubmitButton } from '@/app/dashboard/_components/client-bits';
+import { SupportCard } from '@/app/_components/support';
 import { appUrl, env } from '@/env';
 import { requireChannel } from '@/lib/auth';
 import { ALL_COMMANDS } from '@/lib/bot/commands';
@@ -16,6 +17,7 @@ import { listTrustedUsers } from '@/lib/db/trust';
 import type { ChannelRow } from '@/lib/db/types';
 import { findPlaying, listPending, listRecentlyPlayed, readNowPlaying } from '@/lib/db/queue';
 import { syncChannel } from '@/lib/player/sync';
+import { spotifyRedirectUri } from '@/lib/spotify/oauth';
 import type { CustomReward } from '@/lib/twitch/helix';
 import { listCustomRewards } from '@/lib/twitch/helix';
 import { getChannelTwitchToken } from '@/lib/twitch/tokens';
@@ -106,6 +108,7 @@ export default async function DashboardPage({
           spotifyStatus={spotifyStatus}
           hasPlatformApp={Boolean(env.spotifyClientId && env.spotifyClientSecret)}
           hasBotAccount={Boolean(env.botTwitchRefreshToken)}
+          redirectUri={spotifyRedirectUri()}
         />
       </div>
 
@@ -195,6 +198,8 @@ export default async function DashboardPage({
           </ul>
         </div>
       </section>
+
+      <SupportCard compact />
 
       {isOwner && (
         <p style={{ fontSize: '0.74rem', color: 'var(--color-ink-4)', textAlign: 'center' }}>

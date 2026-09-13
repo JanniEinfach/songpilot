@@ -55,6 +55,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </Link>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+            <Link
+              href="/dashboard/setup"
+              className="btn btn--ghost btn--tiny"
+              title="Spotify verbinden, Overlay einrichten"
+            >
+              Einrichtung
+            </Link>
             {channel.twitch_avatar_url && (
               <img
                 src={channel.twitch_avatar_url}

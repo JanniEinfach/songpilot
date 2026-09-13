@@ -4,6 +4,11 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 
+import { CopyField } from '@/app/_components/copy-field';
+
+// Eine Implementierung, zwei Orte - der Assistent nutzt dasselbe Feld.
+export { CopyField };
+
 /**
  * Haelt das Dashboard aktuell, ohne eigene API: ein `router.refresh()` laedt
  * die Server-Komponenten neu. Pausiert, wenn der Tab im Hintergrund ist -
@@ -65,37 +70,6 @@ export function SubmitButton({
 }
 
 /** Nur-Lesen-Feld mit Kopierknopf (Overlay-URL). */
-export function CopyField({ value, label }: { value: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1800);
-    return () => clearTimeout(timer);
-  }, [copied]);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
-
-  return (
-    <div className="field">
-      {label && <label>{label}</label>}
-      <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'stretch' }}>
-        <input type="text" readOnly value={value} onFocus={(event) => event.target.select()} />
-        <button type="button" className="btn btn--tiny" onClick={copy} style={{ flex: '0 0 auto' }}>
-          {copied ? 'kopiert' : 'kopieren'}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /**
  * Live-Vorschau des Overlays inklusive Konfigurator.
  * Baut die URL im Client zusammen, damit man Varianten sofort sieht.

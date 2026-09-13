@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { appUrl, env } from '@/env';
-import { requestJson } from '@/lib/util/http';
+import { requestJson, type HttpError } from '@/lib/util/http';
 import { err, ok, type Result } from '@/lib/util/result';
 import { TWITCH_ID_BASE, TWITCH_STREAMER_SCOPES } from '@/lib/twitch/config';
 
@@ -65,9 +65,29 @@ export async function exchangeTwitchCode(code: string): Promise<Result<TwitchTok
   });
 }
 
+/**
+ * Ist die Twitch-Anmeldung endgueltig hinueber?
+ *
+ * Twitch antwortet mit 400 "Invalid refresh token", wenn der Streamer den
+ * Zugriff entzogen hat oder das Token bereits rotiert wurde. 5xx und
+ * Netzwerkfehler sind dagegen voruebergehend und duerfen keine Warnung
+ * ausloesen - sonst steht bei jeder Twitch-Stoerung "bitte neu verbinden" im
+ * Dashboard, obwohl gar nichts kaputt ist.
+ */
+export function isTwitchAuthGone(error: Pick<HttpError, 'status' | 'message'>): boolean {
+  if (error.status !== 400 && error.status !== 401) return false;
+
+  const message = (error.message ?? '').toLowerCase();
+  return (
+    message.includes('invalid refresh token') ||
+    message.includes('invalid_grant') ||
+    message.includes('unauthorized')
+  );
+}
+
 export async function refreshTwitchToken(
   refreshToken: string,
-): Promise<Result<TwitchTokenSet, string>> {
+): Promise<Result<TwitchTokenSet, HttpError>> {
   const response = await requestJson<TokenResponse>(`${TWITCH_ID_BASE}/token`, {
     method: 'POST',
     form: {
@@ -78,8 +98,12 @@ export async function refreshTwitchToken(
     },
   });
 
-  if (!response.ok) return err(`Twitch-Refresh fehlgeschlagen: ${response.error.message}`);
-  if (!response.value) return err('Twitch hat eine leere Refresh-Antwort geliefert.');
+  // Unveraendert durchreichen: der Aufrufer muss "endgueltig abgelaufen" von
+  // "Twitch hat gerade Schluckauf" unterscheiden koennen.
+  if (!response.ok) return err(response.error);
+  if (!response.value) {
+    return err({ status: 502, message: 'Twitch hat eine leere Refresh-Antwort geliefert.' });
+  }
 
   return ok({
     accessToken: response.value.access_token,

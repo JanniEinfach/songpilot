@@ -7,6 +7,9 @@ import {
   skipAction,
   toggleEnabledAction,
 } from '@/app/dashboard/actions';
+import Link from 'next/link';
+
+import { CopyField } from '@/app/_components/copy-field';
 import { SubmitButton } from '@/app/dashboard/_components/client-bits';
 import type { ChannelRow, NowPlayingRow, QueueItemRow, SettingsRow } from '@/lib/db/types';
 import { formatDuration } from '@/lib/util/misc';
@@ -16,7 +19,7 @@ const SPOTIFY_HINTS: Record<string, string> = {
   denied: 'Du hast den Zugriff bei Spotify abgelehnt.',
   state: 'Die Verknüpfung konnte nicht verifiziert werden. Bitte nochmal versuchen.',
   token: 'Spotify hat kein Token ausgegeben. Zugangsdaten prüfen.',
-  noapp: 'Keine Spotify-App konfiguriert – trage unten eigene Zugangsdaten ein.',
+  noapp: 'Noch keine Spotify-App hinterlegt – der Einrichtungs-Assistent führt dich durch.',
   nopremium: 'Achtung: Dieses Spotify-Konto ist kein Premium. Wiedergabesteuerung geht damit nicht.',
   error: 'Unerwarteter Fehler bei der Spotify-Verknüpfung.',
 };
@@ -139,12 +142,15 @@ export function ConnectionPanel({
   spotifyStatus,
   hasPlatformApp,
   hasBotAccount,
+  redirectUri,
 }: {
   channel: ChannelRow;
   settings: SettingsRow;
   spotifyStatus: string | null;
   hasPlatformApp: boolean;
   hasBotAccount: boolean;
+  /** Absolut, nicht relativ: der Wert wird 1:1 bei Spotify eingetragen. */
+  redirectUri: string;
 }) {
   const spotifyConnected = Boolean(channel.spotify_refresh_token_enc);
   const premium = channel.spotify_product === 'premium';
@@ -239,13 +245,26 @@ export function ConnectionPanel({
           )}
         </div>
 
-        {/* BYO-Spotify: nötig, sobald mehr als 25 Streamer die Plattform-App nutzen. */}
+        {/* Eigene Spotify-App. Fuer neue Kanaele ist das der Normalweg, weil
+            Spotifys Development-Mode nur 25 Nutzer der Plattform-App zulaesst.
+            Deshalb steht der Assistent vorne und das Formular dahinter. */}
+        {!spotifyConnected && (
+          <Link
+            className="btn btn--primary"
+            href="/dashboard/setup"
+            style={{ justifyContent: 'space-between' }}
+          >
+            <span>Einrichtung öffnen</span>
+            <span aria-hidden style={{ opacity: 0.7 }}>→</span>
+          </Link>
+        )}
+
         <details style={{ marginTop: '0.3rem' }}>
           <summary style={{ cursor: 'pointer', fontSize: 'var(--step--1)', color: 'var(--color-ink-3)' }}>
-            Eigene Spotify-App verwenden {byo ? '(aktiv)' : hasPlatformApp ? '(optional)' : '(erforderlich)'}
+            Eigene Spotify-App {byo ? '(aktiv)' : hasPlatformApp ? '(optional)' : '(erforderlich)'}
           </summary>
 
-          <form action={saveByoSpotifyAction} style={{ display: 'grid', gap: '0.6rem', marginTop: '0.8rem' }}>
+          <div style={{ display: 'grid', gap: '0.7rem', marginTop: '0.8rem' }}>
             <p className="hint" style={{ margin: 0 }}>
               Spotify erlaubt einer App im Development-Mode nur 25 Nutzer. Mit eigenen
               Zugangsdaten aus dem{' '}
@@ -257,29 +276,48 @@ export function ConnectionPanel({
               >
                 Spotify-Dashboard
               </a>{' '}
-              gilt das Limit für dich nicht. Redirect-URI dort eintragen:{' '}
-              <code>/api/auth/spotify/callback</code>
+              gilt das Limit für dich nicht. Schritt für Schritt erklärt die{' '}
+              <Link href="/dashboard/setup" style={{ textDecoration: 'underline' }}>
+                Einrichtung
+              </Link>
+              .
             </p>
 
-            <div className="field">
-              <label htmlFor="byo-id">Client ID</label>
-              <input id="byo-id" name="spotify_client_id" type="text" placeholder={byo ? '•••• gespeichert' : ''} />
-            </div>
-            <div className="field">
-              <label htmlFor="byo-secret">Client Secret</label>
-              <input
-                id="byo-secret"
-                name="spotify_client_secret"
-                type="password"
-                autoComplete="off"
-                placeholder={byo ? '•••• gespeichert' : ''}
-              />
-            </div>
+            <CopyField
+              label="Redirect URI (bei Spotify eintragen)"
+              value={redirectUri}
+              hint="Muss exakt übereinstimmen – im Spotify-Formular auf „Add“ klicken."
+            />
 
-            <SubmitButton className="btn">
-              {byo ? 'Zugangsdaten ersetzen (beide leer = entfernen)' : 'Zugangsdaten speichern'}
-            </SubmitButton>
-          </form>
+            <form action={saveByoSpotifyAction} style={{ display: 'grid', gap: '0.6rem' }}>
+              <div className="field">
+                <label htmlFor="byo-id">Client ID</label>
+                <input
+                  id="byo-id"
+                  name="spotify_client_id"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={byo ? '•••• gespeichert' : ''}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="byo-secret">Client Secret</label>
+                <input
+                  id="byo-secret"
+                  name="spotify_client_secret"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={byo ? '•••• gespeichert' : ''}
+                />
+              </div>
+
+              <SubmitButton className="btn">
+                {byo ? 'Zugangsdaten ersetzen (beide leer = entfernen)' : 'Zugangsdaten speichern'}
+              </SubmitButton>
+            </form>
+          </div>
         </details>
       </div>
     </section>
