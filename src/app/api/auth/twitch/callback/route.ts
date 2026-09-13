@@ -8,6 +8,7 @@ import { consumeOAuthState } from '@/lib/db/misc';
 import { createSessionToken } from '@/lib/session';
 import { ensureSubscriptions } from '@/lib/twitch/eventsub';
 import { getSelf } from '@/lib/twitch/helix';
+import { refreshLiveStatus } from '@/lib/twitch/live';
 import { exchangeTwitchCode } from '@/lib/twitch/oauth';
 import { errorMessage, log } from '@/lib/util/log';
 
@@ -66,6 +67,15 @@ export async function GET(request: NextRequest) {
         channelId: channel.id,
         error: subscriptions.error,
       });
+    }
+
+    // EventSub liefert nur kuenftige Aenderungen. Wer beim Verbinden bereits
+    // live ist, bekaeme sonst nie ein stream.online und bliebe dauerhaft auf
+    // "offline" stehen.
+    try {
+      await refreshLiveStatus(channel, 0);
+    } catch (error) {
+      log.debug('auth.twitch.live.seed.failed', { error: errorMessage(error) });
     }
 
     const token = await createSessionToken({

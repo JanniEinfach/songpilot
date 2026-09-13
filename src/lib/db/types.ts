@@ -30,6 +30,7 @@ export type ChannelRow = {
   eventsub_ready: boolean;
   eventsub_error: string | null;
   is_live: boolean;
+  live_checked_at: string | null;
   created_at: string;
   updated_at: string;
   last_seen_at: string | null;

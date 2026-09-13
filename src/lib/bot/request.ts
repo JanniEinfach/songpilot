@@ -12,6 +12,7 @@ import { findBlocks, listWordBlocks } from '@/lib/db/misc';
 import { enqueue, listPending, readNowPlaying, setStatus } from '@/lib/db/queue';
 import type { ChannelRow, RequestSource, SettingsRow } from '@/lib/db/types';
 import { syncChannel } from '@/lib/player/sync';
+import { refreshLiveStatus } from '@/lib/twitch/live';
 import {
   addToPlaylist,
   addToQueue,
@@ -89,7 +90,12 @@ export async function addRequest(request: AddRequestInput): Promise<AddRequestOu
   }
 
   if (!settings.offline_requests && !channel.is_live && !mod) {
-    return reject(tr('sr.not_live'));
+    // Der gespeicherte Status kann veraltet sein - EventSub liefert nur
+    // Aenderungen. Bevor wir deshalb ALLE Wuensche abweisen, einmal aktiv
+    // nachsehen. Das ist die teuerste Fehlfunktion, die dieser Schalter haben
+    // kann, und ein einzelner Helix-Aufruf ist dagegen billig.
+    const live = await refreshLiveStatus(channel, 30);
+    if (!live) return reject(tr('sr.not_live'));
   }
 
   if (!mod && !meetsMinRole(chatter.flags, settings.min_role)) {

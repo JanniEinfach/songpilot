@@ -16,6 +16,7 @@ import { syncChannel } from '@/lib/player/sync';
 import { disconnectSpotify } from '@/lib/spotify/tokens';
 import { ALLOWED_PREFIXES } from '@/lib/twitch/config';
 import { ensureSubscriptions } from '@/lib/twitch/eventsub';
+import { refreshLiveStatus } from '@/lib/twitch/live';
 import { errorMessage, log } from '@/lib/util/log';
 
 const REFRESH_PATH = '/dashboard';
@@ -94,6 +95,7 @@ export async function playbackAction(form: FormData): Promise<void> {
 export async function refreshStateAction(): Promise<void> {
   const { channel, settings } = await requireChannelOrThrow();
   try {
+    await refreshLiveStatus(channel, 0);
     await syncChannel(channel, { force: true, settings });
   } catch (error) {
     log.warn('dashboard.sync.failed', { channelId: channel.id, error: errorMessage(error) });
@@ -249,6 +251,14 @@ export async function repairEventSubAction(): Promise<void> {
   if (!result.ok) {
     await updateChannel(channel.id, { eventsub_ready: false, eventsub_error: result.error });
   }
+
+  // Gelegenheit nutzen: den Live-Status gleich mit abgleichen.
+  try {
+    await refreshLiveStatus(channel, 0);
+  } catch (error) {
+    log.debug('dashboard.live.refresh.failed', { error: errorMessage(error) });
+  }
+
   refresh();
 }
 

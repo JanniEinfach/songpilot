@@ -22,6 +22,7 @@ import {
 } from '@/lib/spotify/api';
 import { PLAYER_SNAPSHOT_TTL_MS } from '@/lib/spotify/config';
 import { pushNext } from '@/lib/player/push';
+import { refreshLiveStatus } from '@/lib/twitch/live';
 import { errorMessage, log } from '@/lib/util/log';
 
 export type SyncOutcome = {
@@ -136,6 +137,15 @@ export async function syncChannel(
   }
 
   const settings = options.settings ?? (await getSettings(channel.id));
+
+  // Live-Status nebenbei abgleichen (hoechstens einmal pro Minute). Faellt er
+  // aus, bleibt der bisherige Wert stehen - der Player-Sync darf daran nie
+  // scheitern.
+  try {
+    await refreshLiveStatus(channel);
+  } catch (error) {
+    log.debug('player.live.refresh.failed', { channelId: channel.id, error: errorMessage(error) });
+  }
 
   if (!channel.spotify_refresh_token_enc) {
     const row = {

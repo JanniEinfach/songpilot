@@ -136,6 +136,19 @@ describe('Migrationen', () => {
     });
   });
 
+  it('hat die Spalte fuer den aktiven Live-Abgleich', async () => {
+    // EventSub liefert nur Aenderungen; der Ist-Zustand muss aktiv geholt
+    // werden. Dieser Zeitstempel begrenzt, wie oft das passiert.
+    const result = await db.query<{ column_name: string; data_type: string }>(`
+      select column_name, data_type from information_schema.columns
+      where table_schema = 'public' and table_name = 'channels'
+        and column_name = 'live_checked_at'
+    `);
+
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]!.data_type).toContain('timestamp');
+  });
+
   it('aktiviert RLS auf allen Tabellen und legt keine Policies an', async () => {
     const tables = await db.query<{ relname: string; relrowsecurity: boolean }>(`
       select relname, relrowsecurity from pg_class
