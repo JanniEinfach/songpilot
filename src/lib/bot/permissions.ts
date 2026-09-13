@@ -23,6 +23,31 @@ const MIN_RANK: Record<MinRole, number> = {
   moderator: 4,
 };
 
+/**
+ * Badges, die eine echte Moderationsrolle IM KANAL bedeuten.
+ *
+ * Twitch kennt zwei davon, und das ist keine Feinheit: Ein Lead Moderator
+ * traegt `lead_moderator` STATT `moderator`. Wer nur auf `moderator` prueft,
+ * behandelt ihn wie einen beliebigen Zuschauer - seine Mod-Befehle laufen
+ * dann wirkungslos ins Leere.
+ *
+ * Bewusst NICHT enthalten, obwohl die Namen danach klingen:
+ *
+ *   mod-founder   Sammelabzeichen vom "Twitch Moderator Club", keine Rolle.
+ *   staff         Twitch-Mitarbeiter. Moderiert nicht diesen Kanal.
+ *   admin         dito.
+ *   global_mod    Twitch-weite Moderation, keine Rechte im fremden Kanal.
+ *   *-leader      bits-leader, sub-gift-leader, clips-leader: Bestenlisten.
+ *
+ * Quelle: Helix `/chat/badges/global`, Beschreibung von lead_moderator lautet
+ * "A badge for users who are a lead moderator in the channel".
+ */
+const MODERATOR_BADGES = ['moderator', 'lead_moderator'] as const;
+
+function hasModeratorBadge(sets: Set<string>): boolean {
+  return MODERATOR_BADGES.some((badge) => sets.has(badge));
+}
+
 export type BadgeLike = { set_id: string; id?: string };
 
 export type ChatterFlags = {
@@ -49,7 +74,7 @@ export function flagsFromBadges(
 
   return {
     isBroadcaster: chatterUserId === broadcasterUserId || sets.has('broadcaster'),
-    isModerator: sets.has('moderator'),
+    isModerator: hasModeratorBadge(sets),
     isVip: sets.has('vip'),
     // "founder" ist ein Sub-Badge der ersten Abonnenten.
     isSubscriber: sets.has('subscriber') || sets.has('founder'),
@@ -72,7 +97,7 @@ export function flagsFromIrcTags(tags: Record<string, string>): ChatterFlags {
 
   return {
     isBroadcaster: sets.has('broadcaster') || (roomId.length > 0 && roomId === userId),
-    isModerator: sets.has('moderator') || tags.mod === '1',
+    isModerator: hasModeratorBadge(sets) || tags.mod === '1',
     isVip: sets.has('vip') || tags.vip === '1',
     isSubscriber: sets.has('subscriber') || sets.has('founder') || tags.subscriber === '1',
     isFollower: false,

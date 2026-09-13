@@ -170,3 +170,64 @@ describe('effectiveRequestLimit', () => {
     expect(effectiveRequestLimit({ ...viewer, isSubscriber: true }, 2, -3)).toBe(2);
   });
 });
+
+/**
+ * Twitch kennt zwei echte Moderationsrollen im Kanal.
+ *
+ * Das war die Ursache eines realen Ausfalls: Ein Lead Moderator tippte !skip
+ * und nichts passierte. Seine Nachricht traegt das Badge `lead_moderator`
+ * statt `moderator` - die Rechtepruefung sah also einen normalen Zuschauer.
+ *
+ * Belegt ueber die Helix-Badge-Schnittstelle:
+ *   lead_moderator  "A badge for users who are a lead moderator in the channel"
+ */
+describe('Lead Moderator', () => {
+  it('zaehlt als Moderator', () => {
+    const flags = flagsFromBadges([{ set_id: 'lead_moderator' }], '42', '7');
+    expect(flags.isModerator).toBe(true);
+  });
+
+  it('darf Mod-Befehle ausfuehren', () => {
+    expect(hasModPowers(flagsFromBadges([{ set_id: 'lead_moderator' }], '42', '7'))).toBe(true);
+  });
+
+  it('gilt als echter Moderator, darf also auch Vertraute ernennen', () => {
+    expect(isRealModerator(flagsFromBadges([{ set_id: 'lead_moderator' }], '42', '7'))).toBe(true);
+  });
+
+  it('wird auch aus den IRC-Tags erkannt', () => {
+    expect(flagsFromIrcTags({ badges: 'lead_moderator/1' }).isModerator).toBe(true);
+  });
+
+  it('funktioniert zusammen mit weiteren Badges', () => {
+    const flags = flagsFromBadges(
+      [{ set_id: 'lead_moderator' }, { set_id: 'subscriber' }],
+      '42',
+      '7',
+    );
+    expect(flags).toMatchObject({ isModerator: true, isSubscriber: true });
+  });
+});
+
+describe('Badges, die nur so AUSSEHEN wie eine Moderationsrolle', () => {
+  it('macht aus "mod-founder" keinen Moderator', () => {
+    // Laut Twitch: "earned by being a founding member of the Twitch Moderator
+    // Club for Mod Appreciation Day". Ein Sammelabzeichen, keine Rolle -
+    // der Name verleitet aber genau dazu, es dafuer zu halten.
+    expect(flagsFromBadges([{ set_id: 'mod-founder' }], '42', '7').isModerator).toBe(false);
+  });
+
+  it('gibt Twitch-Mitarbeitern keine Rechte im fremden Kanal', () => {
+    // staff, admin und global_mod sind Twitch-Personal. Sie moderieren nicht
+    // diesen Kanal und haben hier nichts zu entscheiden.
+    for (const badge of ['staff', 'admin', 'global_mod']) {
+      expect(flagsFromBadges([{ set_id: badge }], '42', '7').isModerator).toBe(false);
+    }
+  });
+
+  it('faellt nicht auf aehnlich klingende Namen herein', () => {
+    for (const badge of ['bits-leader', 'sub-gift-leader', 'clips-leader', 'moderator-club']) {
+      expect(flagsFromBadges([{ set_id: badge }], '42', '7').isModerator).toBe(false);
+    }
+  });
+});
