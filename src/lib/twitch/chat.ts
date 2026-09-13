@@ -9,10 +9,14 @@ import { log } from '@/lib/util/log';
  * Antwortet im Chat des Kanals.
  *
  * Zwei Identitaeten moeglich:
- *  - 'broadcaster' (Standard): Nachricht kommt vom Streamer selbst. Braucht nur
- *    dessen `user:write:chat` - null Setup fuer den Nutzer.
- *  - 'bot': eigener Bot-Account aus BOT_TWITCH_REFRESH_TOKEN. Braucht zusaetzlich
- *    `channel:bot` vom Streamer (wird beim Login mit abgefragt).
+ *  - 'bot' (Standard): der Bot-Account der Instanz. Braucht `channel:bot` vom
+ *    Streamer, was beim Login ohnehin mit abgefragt wird.
+ *  - 'broadcaster': die Nachricht kommt vom Streamer selbst. Sieht im Chat so
+ *    aus, als wuerde er dauernd Songtitel posten - deshalb die Ausnahme.
+ *
+ * Der Rueckfall vom Bot auf den Streamer ist Absicht und kein Notbehelf: Ohne
+ * ihn wuerde eine Instanz ohne verbundenen Bot gar nicht mehr antworten,
+ * sobald 'bot' die Voreinstellung ist.
  *
  * Fehler werden geloggt, aber nicht weitergeworfen: eine nicht zustellbare
  * Chat-Antwort darf niemals einen Song-Request kippen.

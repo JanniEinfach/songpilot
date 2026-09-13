@@ -124,13 +124,18 @@ export function SettingsForm({
           <div className="field">
             <label htmlFor="sender_identity">Absender</label>
             <select id="sender_identity" name="sender_identity" defaultValue={settings.sender_identity}>
-              <option value="broadcaster">mein eigener Account</option>
               <option value="bot" disabled={!hasBotAccount}>
                 {hasBotAccount
-                  ? `Bot-Account${botName ? ` (${botName})` : ''}`
-                  : 'Bot-Account (keiner verbunden)'}
+                  ? `${botName ?? 'Bot-Account'} (Standard)`
+                  : 'Bot-Account (noch keiner verbunden)'}
               </option>
+              <option value="broadcaster">mein eigener Account</option>
             </select>
+            <span className="hint">
+              {hasBotAccount
+                ? 'Antworten kommen vom Bot. Auf „mein eigener Account“ umgestellt, sieht es im Chat so aus, als würdest du selbst die Songtitel posten.'
+                : 'Solange kein Bot verbunden ist, antwortet SongPilot unter deinem eigenen Namen.'}
+            </span>
           </div>
         </Section>
 

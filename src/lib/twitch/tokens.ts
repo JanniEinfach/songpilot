@@ -105,9 +105,23 @@ type BotIdentity = { userId: string; login: string; token: string; expiresAt: nu
 
 let botCache: BotIdentity | null = null;
 
-/** Nur fuer Tests und nach dem Trennen des Accounts. */
+/**
+ * Merker fuer "es ist gar kein Bot verbunden".
+ *
+ * Seit der Bot die Voreinstellung ist, fragt JEDE Chat-Antwort nach ihm. Ohne
+ * diesen Merker waere das bei einer Instanz ohne Bot eine Datenbankrunde pro
+ * Nachricht, nur um immer wieder dasselbe Nichts zu erfahren.
+ *
+ * Die Minute Verzoegerung ist der Preis dafuer: Nach dem Verbinden kann es so
+ * lange dauern, bis eine bereits laufende Instanz den Bot bemerkt.
+ */
+let botMissingUntil = 0;
+const BOT_MISSING_TTL_MS = 60_000;
+
+/** Nur fuer Tests und nach dem Verbinden oder Trennen des Accounts. */
 export function clearBotCache(): void {
   botCache = null;
+  botMissingUntil = 0;
 }
 
 /**
@@ -123,6 +137,10 @@ export function clearBotCache(): void {
 export async function getBotIdentity(): Promise<Result<{ userId: string; token: string }, string>> {
   if (botCache && botCache.expiresAt > Date.now() + 60_000) {
     return ok({ userId: botCache.userId, token: botCache.token });
+  }
+
+  if (botMissingUntil > Date.now()) {
+    return err('Kein Bot-Account verbunden.');
   }
 
   const stored = await readBotAccount();
@@ -177,7 +195,10 @@ export async function getBotIdentity(): Promise<Result<{ userId: string; token: 
 
   // Rueckfallebene: Token aus der Umgebung.
   const refreshToken = env.botTwitchRefreshToken;
-  if (!refreshToken) return err('Kein Bot-Account verbunden.');
+  if (!refreshToken) {
+    botMissingUntil = Date.now() + BOT_MISSING_TTL_MS;
+    return err('Kein Bot-Account verbunden.');
+  }
 
   const refreshed = await refreshTwitchToken(refreshToken);
   if (!refreshed.ok) return err(`Bot-Token-Refresh fehlgeschlagen: ${refreshed.error.message}`);
