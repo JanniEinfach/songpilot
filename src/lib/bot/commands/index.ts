@@ -19,6 +19,12 @@ import {
   volumeCommand,
 } from '@/lib/bot/commands/playback';
 import {
+  playlistCommand,
+  playlistNewCommand,
+  playlistOffCommand,
+  playlistOnCommand,
+} from '@/lib/bot/commands/playlist';
+import {
   lastSongCommand,
   mySongsCommand,
   nowPlayingCommand,
@@ -35,6 +41,7 @@ export const ALL_COMMANDS: readonly CommandSpec[] = [
   mySongsCommand,
   wrongSongCommand,
   lastSongCommand,
+  playlistCommand,
   voteSkipCommand,
   skipCommand,
   playCommand,
@@ -47,6 +54,9 @@ export const ALL_COMMANDS: readonly CommandSpec[] = [
   blockCommand,
   unblockCommand,
   limitCommand,
+  playlistNewCommand,
+  playlistOnCommand,
+  playlistOffCommand,
   helpCommand,
 ];
 

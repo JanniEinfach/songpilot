@@ -7,6 +7,7 @@ import { addRequest } from '@/lib/bot/request';
 import { dispatchMessage } from '@/lib/bot/router';
 import { findChannelByTwitchUserId, getSettings, updateChannel } from '@/lib/db/channels';
 import { clearQueue } from '@/lib/db/queue';
+import { rotatePlaylistForStream } from '@/lib/player/playlist';
 import { replyInChat } from '@/lib/twitch/chat';
 import { resolveRedemption } from '@/lib/twitch/helix';
 import { getChannelTwitchToken } from '@/lib/twitch/tokens';
@@ -160,6 +161,17 @@ export async function handleStreamStatus(
 
     log.info('events.stream.offline', { channelId: channel.id, removed });
   } else {
+    // Wer pro Sendung eine eigene Playlist moechte, bekommt sie hier.
+    try {
+      const settings = await getSettings(channel.id);
+      await rotatePlaylistForStream(channel, settings);
+    } catch (error) {
+      log.warn('events.stream.playlist.failed', {
+        channelId: channel.id,
+        error: errorMessage(error),
+      });
+    }
+
     log.info('events.stream.online', { channelId: channel.id });
   }
 }

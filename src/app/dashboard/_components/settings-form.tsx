@@ -257,17 +257,6 @@ export function SettingsForm({
             hint="wann der nächste Song an Spotify übergeben wird"
           />
 
-          <div className="field">
-            <label htmlFor="archive_playlist_id">Archiv-Playlist (optional)</label>
-            <input
-              id="archive_playlist_id"
-              name="archive_playlist_id"
-              type="text"
-              defaultValue={settings.archive_playlist_id ?? ''}
-              placeholder="Playlist-Link oder ID"
-            />
-            <span className="hint">Jeder angenommene Wunsch wird zusätzlich hier gesammelt.</span>
-          </div>
         </Section>
 
         <Section title="Channel Points">

@@ -96,3 +96,45 @@ describe('Meldungen zu Links fremder Dienste', () => {
     expect(t('en', 'sr.link_not_found', { title: 'A', service: 'Deezer' })).toContain('Deezer');
   });
 });
+
+describe('Stream-Playlist', () => {
+  it('nennt Name, Anzahl und Link', () => {
+    const text = t('de', 'playlist.show', {
+      name: 'Stream vom 13.09.',
+      count: 42,
+      url: 'https://open.spotify.com/playlist/abc',
+    });
+
+    expect(text).toContain('Stream vom 13.09.');
+    expect(text).toContain('42');
+    expect(text).toContain('https://open.spotify.com/playlist/abc');
+  });
+
+  it('unterscheidet sammelnd und pausiert', () => {
+    const aktiv = t('de', 'playlist.show', { name: 'X', count: 1, url: 'u' });
+    const pausiert = t('de', 'playlist.paused', { name: 'X', url: 'u' });
+
+    expect(aktiv).not.toBe(pausiert);
+    expect(pausiert).toMatch(/sammelt gerade nicht/i);
+  });
+
+  it('hat alle Playlist-Meldungen auch auf Englisch', () => {
+    for (const key of [
+      'playlist.show',
+      'playlist.paused',
+      'playlist.none',
+      'playlist.created',
+      'playlist.create_failed',
+      'playlist.on',
+      'playlist.off',
+    ] as const) {
+      expect(t('en', key, { name: 'X', count: 1, url: 'u' }).length).toBeGreaterThan(5);
+      expect(t('en', key)).not.toBe(key);
+    }
+  });
+
+  it('erwaehnt die Playlist in der Hilfe', () => {
+    expect(t('de', 'help.viewer', { prefix: '!', voteskip: '' })).toContain('!playlist');
+    expect(t('de', 'help.mod', { prefix: '!' })).toContain('!playlistneu');
+  });
+});

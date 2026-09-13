@@ -11,10 +11,10 @@ import {
 import { findBlocks, listWordBlocks } from '@/lib/db/misc';
 import { enqueue, listPending, readNowPlaying, setStatus } from '@/lib/db/queue';
 import type { ChannelRow, RequestSource, SettingsRow } from '@/lib/db/types';
+import { collectInPlaylist } from '@/lib/player/playlist';
 import { syncChannel } from '@/lib/player/sync';
 import { refreshLiveStatus } from '@/lib/twitch/live';
 import {
-  addToPlaylist,
   addToQueue,
   getTrack,
   isNoActiveDevice,
@@ -233,16 +233,15 @@ export async function addRequest(request: AddRequestInput): Promise<AddRequestOu
   const itemId = outcome.item_id;
   const position = outcome.queue_position ?? 1;
 
-  // --- 6) Optional: Archiv-Playlist -------------------------------------
-  if (settings.archive_playlist_id) {
-    const archived = await addToPlaylist(channel, settings.archive_playlist_id, summary.uri);
-    if (!archived.ok) {
-      log.warn('request.archive.failed', {
-        channelId: channel.id,
-        error: archived.error.message,
-      });
-    }
-  }
+  // --- 6) Stream-Playlist -----------------------------------------------
+  // Bewusst ohne Fehlerbehandlung an dieser Stelle: collectInPlaylist ist
+  // "best effort" und wirft nie. Eine nicht geschriebene Playlist-Zeile darf
+  // niemals einen angenommenen Wunsch kippen.
+  await collectInPlaylist(channel, settings, {
+    id: summary.id,
+    uri: summary.uri,
+    name: summary.name,
+  });
 
   // --- 7) An Spotify weitergeben ----------------------------------------
   if (settings.queue_mode === 'direct' && itemId) {

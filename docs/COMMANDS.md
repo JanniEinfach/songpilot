@@ -115,6 +115,18 @@ Eine Stimme pro Zuschauer pro Song. Bei Erreichen der Schwelle
 Läuft etwas, das nicht aus der Queue kommt (eigene Playlist des Streamers), ist
 Vote-Skip nicht möglich.
 
+### `!playlist`
+Aliase: `!pl` · `!spielliste` · `!streamplaylist`
+
+Zeigt die Stream-Playlist mit Name, Anzahl gesammelter Songs und Spotify-Link:
+
+```
+📀 Stream-Playlist "JanniEinfach – Stream 13.09.2026" (24 Songs): https://open.spotify.com/playlist/…
+```
+
+Ist das Sammeln gerade pausiert, sagt die Antwort das dazu. Gibt es keine
+Playlist, kommt ein kurzer Hinweis statt eines toten Links.
+
 ### `!lastsong`
 Aliase: `!prevsong` · `!davor`
 
@@ -166,6 +178,18 @@ Deutsche Arten funktionieren ebenfalls: `künstler`, `nutzer`, `wort`.
 ### `!srunblock <art> <wert>`
 Alias: `!unbansong`
 
+### `!playlistneu` · `!playliston` · `!playlistoff`
+Aliase: `!playlistnew` · `!newplaylist` · `!plneu` · `!plon` · `!ploff`
+
+| Befehl | Wirkung |
+|--------|---------|
+| `!playlistneu` | legt sofort eine frische Playlist an (mit Datum im Namen) und sammelt ab jetzt dort |
+| `!playliston` | Sammeln fortsetzen |
+| `!playlistoff` | Sammeln pausieren – die Playlist bleibt erhalten |
+
+Praktisch, wenn mitten im Stream das Thema wechselt: `!playlistneu`, und der
+zweite Teil landet in einer eigenen Playlist.
+
 ### `!srlimit <key> <zahl>`
 Alias: `!srset`
 
@@ -199,6 +223,35 @@ Unterschiede zum Chat-Request:
 
 Optional lässt sich eine einzelne Belohnung auswählen; ohne Auswahl gilt jede
 Belohnung mit Texteingabe.
+
+---
+
+## Stream-Playlist
+
+Jeder angenommene Songwunsch landet automatisch in einer Spotify-Playlist des
+Streamers – als Rückblick auf den Stream oder zum Weiterhören.
+
+Einrichten im Dashboard unter **Stream-Playlist**:
+
+- **Playlist anlegen** – ein Klick, die Playlist entsteht im verbundenen
+  Spotify-Konto. Nichts muss von Hand in Spotify vorbereitet werden.
+- **Öffentlich sichtbar** – dann können Zuschauer sie abonnieren.
+- **Vorhandene Playlist verwenden** – Link oder ID einfügen, statt eine neue
+  anzulegen. Sie muss dem verbundenen Konto gehören.
+- **Sammeln pausieren** – ohne die Verknüpfung zu verlieren.
+- **Pro Stream eine eigene Playlist** – beim Streamstart entsteht automatisch
+  eine frische mit Datum im Namen.
+
+**Dubletten werden übersprungen.** SongPilot merkt sich, was bereits in welcher
+Playlist liegt; eine Playlist mit dreimal demselben Song entsteht also nicht.
+Spotify selbst würde das zulassen, und die Playlist vor jedem Hinzufügen
+abzufragen wäre teuer – deshalb steht die Buchhaltung in der eigenen Datenbank.
+
+Schlägt das Eintragen fehl, geht der Songwunsch trotzdem durch: eine nicht
+geschriebene Playlist-Zeile ist ein Schönheitsfehler, ein abgelehnter Wunsch
+wäre einer im Kernablauf. Wurde die Playlist in Spotify gelöscht, schaltet
+SongPilot das Sammeln automatisch ab, statt bei jedem Wunsch ins Leere zu
+schreiben.
 
 ---
 

@@ -56,7 +56,12 @@ export type SettingsRow = {
   vote_skip_votes: number;
   queue_mode: 'managed' | 'direct';
   push_lead_seconds: number;
-  archive_playlist_id: string | null;
+  playlist_id: string | null;
+  playlist_enabled: boolean;
+  playlist_url: string | null;
+  playlist_name: string | null;
+  playlist_public: boolean;
+  playlist_per_stream: boolean;
   allow_volume_command: boolean;
   reply_mode: 'chat' | 'silent';
   sender_identity: 'broadcaster' | 'bot';

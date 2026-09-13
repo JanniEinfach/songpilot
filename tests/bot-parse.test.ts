@@ -87,3 +87,38 @@ describe('looksLikeCommand', () => {
     expect(looksLikeCommand('   !sr test')).toBe(true);
   });
 });
+
+describe('Befehlsregister', () => {
+  it('kennt die Playlist-Befehle samt Aliasen', async () => {
+    const { findCommand } = await import('@/lib/bot/commands');
+
+    for (const name of ['playlist', 'pl', 'spielliste', 'streamplaylist']) {
+      expect(findCommand(name), name).not.toBeNull();
+    }
+    for (const name of ['playlistneu', 'playlistnew', 'playliston', 'playlistoff']) {
+      expect(findCommand(name), name).not.toBeNull();
+    }
+  });
+
+  it('macht die Playlist-Verwaltung zu Mod-Befehlen', async () => {
+    const { findCommand } = await import('@/lib/bot/commands');
+
+    expect(findCommand('playlist')?.modOnly).toBeFalsy();
+    expect(findCommand('playlistneu')?.modOnly).toBe(true);
+    expect(findCommand('playliston')?.modOnly).toBe(true);
+    expect(findCommand('playlistoff')?.modOnly).toBe(true);
+  });
+
+  it('hat keine doppelt vergebenen Aliase', async () => {
+    const { ALL_COMMANDS } = await import('@/lib/bot/commands');
+
+    const seen = new Map<string, string>();
+    for (const command of ALL_COMMANDS) {
+      for (const name of command.names) {
+        const key = name.toLowerCase();
+        expect(seen.has(key), `Alias "${key}" doppelt vergeben`).toBe(false);
+        seen.set(key, command.names[0] ?? '');
+      }
+    }
+  });
+});

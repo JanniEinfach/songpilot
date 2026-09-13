@@ -266,6 +266,59 @@ export async function getSpotifyProfile(
   return ok(response.value);
 }
 
+export type SpotifyPlaylist = {
+  id: string;
+  name: string;
+  public: boolean | null;
+  external_urls?: { spotify?: string };
+  tracks?: { total?: number };
+};
+
+/**
+ * Legt eine Playlist im Konto des Streamers an.
+ *
+ * Braucht `playlist-modify-private` bzw. `-public` - beides fragen wir beim
+ * Verbinden bereits ab, damit genau das hier ohne Nachfrage funktioniert.
+ */
+export async function createPlaylist(
+  channel: ChannelRow,
+  input: { name: string; description?: string; isPublic?: boolean },
+): Promise<Result<SpotifyPlaylist, HttpError>> {
+  if (!channel.spotify_user_id) {
+    return err({ status: 400, message: 'Spotify-Profil unbekannt. Bitte neu verbinden.' });
+  }
+
+  const response = await call<SpotifyPlaylist>(
+    channel,
+    `/users/${encodeURIComponent(channel.spotify_user_id)}/playlists`,
+    {
+      method: 'POST',
+      json: {
+        name: input.name.slice(0, 100),
+        description: (input.description ?? '').slice(0, 300),
+        public: input.isPublic ?? false,
+      },
+    },
+  );
+
+  if (!response.ok) return response;
+  if (!response.value?.id) return err({ status: 502, message: 'Spotify lieferte keine Playlist.' });
+  return ok(response.value);
+}
+
+export async function getPlaylist(
+  channel: ChannelRow,
+  playlistId: string,
+): Promise<Result<SpotifyPlaylist, HttpError>> {
+  const response = await call<SpotifyPlaylist>(channel, `/playlists/${playlistId}`, {
+    query: { fields: 'id,name,public,external_urls,tracks(total)' },
+  });
+
+  if (!response.ok) return response;
+  if (!response.value?.id) return err({ status: 404, message: 'Playlist nicht gefunden.' });
+  return ok(response.value);
+}
+
 export async function addToPlaylist(
   channel: ChannelRow,
   playlistId: string,

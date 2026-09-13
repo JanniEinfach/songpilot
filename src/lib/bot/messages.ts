@@ -34,6 +34,14 @@ const de = {
   'sr.premium_required': 'Für Song-Requests braucht der Kanal Spotify Premium. 💸',
   'sr.error': 'Da ist etwas schiefgelaufen. Bitte nochmal probieren.',
 
+  'playlist.show': '📀 Stream-Playlist "{name}" ({count} Songs): {url}',
+  'playlist.paused': '📀 "{name}" sammelt gerade nicht, bleibt aber hier: {url}',
+  'playlist.none': 'Für diesen Kanal gibt es keine Stream-Playlist.',
+  'playlist.created': '📀 Neue Stream-Playlist: "{name}" – {url}',
+  'playlist.create_failed': 'Die Playlist konnte nicht angelegt werden. 😕',
+  'playlist.on': '📀 Songwünsche landen ab jetzt wieder in "{name}".',
+  'playlist.off': '📀 Sammeln pausiert. "{name}" bleibt erhalten.',
+
   'np.playing': '🎧 Läuft: "{title}" – {artist} ({elapsed}/{duration}){requester}',
   'np.requested_by': ' · Wunsch von @{user}',
   'np.nothing': 'Gerade läuft nichts. 🔇',
@@ -75,8 +83,8 @@ const de = {
   'limit.done': '⚙ Limit gesetzt: {key} = {value}.',
   'limit.usage': 'So gehts: {prefix}srlimit user|queue|cooldown|length <Zahl>',
 
-  'help.viewer': '🎵 {prefix}sr <Song> · {prefix}song · {prefix}queue · {prefix}mysongs · {prefix}wrongsong{voteskip}',
-  'help.mod': '🛠 Mods: {prefix}skip · {prefix}sron/{prefix}sroff · {prefix}clearqueue · {prefix}srblock · {prefix}srlimit',
+  'help.viewer': '🎵 {prefix}sr <Song> · {prefix}song · {prefix}queue · {prefix}playlist · {prefix}mysongs · {prefix}wrongsong{voteskip}',
+  'help.mod': '🛠 Mods: {prefix}skip · {prefix}sron/{prefix}sroff · {prefix}clearqueue · {prefix}srblock · {prefix}srlimit · {prefix}playlistneu',
 
   'generic.no_permission': 'Dafür fehlen dir die Rechte. 🔒',
   'generic.unknown': 'Unbekannter Befehl. Probier {prefix}srhelp',
@@ -117,6 +125,14 @@ const en: Record<MessageKey, string> = {
   'sr.no_device': 'No active Spotify device – @{broadcaster}, please start Spotify. 🔌',
   'sr.premium_required': 'Song requests need Spotify Premium on the channel. 💸',
   'sr.error': 'Something went wrong. Please try again.',
+
+  'playlist.show': '📀 Stream playlist "{name}" ({count} songs): {url}',
+  'playlist.paused': '📀 "{name}" is not collecting right now, but here it is: {url}',
+  'playlist.none': 'This channel has no stream playlist.',
+  'playlist.created': '📀 New stream playlist: "{name}" – {url}',
+  'playlist.create_failed': 'Could not create the playlist. 😕',
+  'playlist.on': '📀 Song requests go into "{name}" again.',
+  'playlist.off': '📀 Collecting paused. "{name}" stays as it is.',
 
   'np.playing': '🎧 Now playing: "{title}" – {artist} ({elapsed}/{duration}){requester}',
   'np.requested_by': ' · requested by @{user}',
@@ -159,8 +175,8 @@ const en: Record<MessageKey, string> = {
   'limit.done': '⚙ Limit updated: {key} = {value}.',
   'limit.usage': 'Usage: {prefix}srlimit user|queue|cooldown|length <number>',
 
-  'help.viewer': '🎵 {prefix}sr <song> · {prefix}song · {prefix}queue · {prefix}mysongs · {prefix}wrongsong{voteskip}',
-  'help.mod': '🛠 Mods: {prefix}skip · {prefix}sron/{prefix}sroff · {prefix}clearqueue · {prefix}srblock · {prefix}srlimit',
+  'help.viewer': '🎵 {prefix}sr <song> · {prefix}song · {prefix}queue · {prefix}playlist · {prefix}mysongs · {prefix}wrongsong{voteskip}',
+  'help.mod': '🛠 Mods: {prefix}skip · {prefix}sron/{prefix}sroff · {prefix}clearqueue · {prefix}srblock · {prefix}srlimit · {prefix}playlistneu',
 
   'generic.no_permission': 'You do not have permission for that. 🔒',
   'generic.unknown': 'Unknown command. Try {prefix}srhelp',

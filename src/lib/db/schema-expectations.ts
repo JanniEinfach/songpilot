@@ -14,6 +14,7 @@ export const EXPECTED_TABLES = [
   'eventsub_subscriptions',
   'now_playing',
   'oauth_states',
+  'playlist_tracks',
   'processed_events',
   'queue_items',
   'skip_votes',

@@ -12,7 +12,13 @@ import { addBlock, removeBlock } from '@/lib/db/misc';
 import { clearQueue, findItem, promote, setStatus } from '@/lib/db/queue';
 import type { BlockKind, SettingsRow } from '@/lib/db/types';
 import { skipCurrent, togglePlayback } from '@/lib/player/controls';
+import {
+  createStreamPlaylist,
+  linkStreamPlaylist,
+  unlinkStreamPlaylist,
+} from '@/lib/player/playlist';
 import { syncChannel } from '@/lib/player/sync';
+import { parsePlaylistId } from '@/lib/spotify/parse';
 import { disconnectSpotify } from '@/lib/spotify/tokens';
 import { ALLOWED_PREFIXES } from '@/lib/twitch/config';
 import { ensureSubscriptions } from '@/lib/twitch/eventsub';
@@ -155,7 +161,6 @@ const settingsSchema = z.object({
   vote_skip_votes: z.number().int().min(1).max(1000),
   queue_mode: z.enum(['managed', 'direct']),
   push_lead_seconds: z.number().int().min(5).max(120),
-  archive_playlist_id: z.string().max(64).nullable(),
   allow_volume_command: z.boolean(),
   reply_mode: z.enum(['chat', 'silent']),
   sender_identity: z.enum(['broadcaster', 'bot']),
@@ -166,19 +171,6 @@ const settingsSchema = z.object({
 function int(form: FormData, name: string, fallback: number): number {
   const parsed = Number.parseInt(text(form, name), 10);
   return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-/** Akzeptiert Playlist-ID, spotify:playlist:... oder open.spotify.com-Link. */
-function parsePlaylistId(input: string): string | null {
-  if (input.length === 0) return null;
-
-  const uri = /^spotify:playlist:([A-Za-z0-9]{22})$/.exec(input);
-  if (uri?.[1]) return uri[1];
-
-  const url = /playlist\/([A-Za-z0-9]{22})/.exec(input);
-  if (url?.[1]) return url[1];
-
-  return /^[A-Za-z0-9]{22}$/.test(input) ? input : null;
 }
 
 export async function saveSettingsAction(form: FormData): Promise<void> {
@@ -202,7 +194,6 @@ export async function saveSettingsAction(form: FormData): Promise<void> {
     vote_skip_votes: int(form, 'vote_skip_votes', settings.vote_skip_votes),
     queue_mode: text(form, 'queue_mode') || settings.queue_mode,
     push_lead_seconds: int(form, 'push_lead_seconds', settings.push_lead_seconds),
-    archive_playlist_id: parsePlaylistId(text(form, 'archive_playlist_id')),
     allow_volume_command: checkbox(form, 'allow_volume_command'),
     reply_mode: text(form, 'reply_mode') || settings.reply_mode,
     sender_identity: text(form, 'sender_identity') || settings.sender_identity,
@@ -330,5 +321,64 @@ export async function removeBlockAction(form: FormData): Promise<void> {
   if (!id) return;
 
   await removeBlock(channel.id, id);
+  refresh();
+}
+
+// ---------------------------------------------------------------------------
+// Stream-Playlist
+// ---------------------------------------------------------------------------
+
+/** Legt per Klick eine neue Playlist im Spotify-Konto des Streamers an. */
+export async function createPlaylistAction(form: FormData): Promise<void> {
+  const { channel, settings } = await requireChannelOrThrow();
+
+  const name = text(form, 'name');
+  const isPublic = checkbox(form, 'public');
+
+  const created = await createStreamPlaylist(channel, settings, {
+    name: name.length > 0 ? name : undefined,
+    isPublic,
+  });
+
+  if (!created.ok) throw new Error(`Playlist konnte nicht angelegt werden: ${created.error}`);
+  refresh();
+}
+
+/** Verknüpft eine bereits vorhandene Playlist. */
+export async function linkPlaylistAction(form: FormData): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+
+  const playlistId = parsePlaylistId(text(form, 'playlist'));
+  if (!playlistId) {
+    throw new Error('Das sieht nicht nach einer Spotify-Playlist aus. Link oder ID einfügen.');
+  }
+
+  const linked = await linkStreamPlaylist(channel, playlistId);
+  if (!linked.ok) throw new Error(linked.error);
+  refresh();
+}
+
+/** Löst die Verknüpfung. Die Playlist bleibt in Spotify bestehen. */
+export async function unlinkPlaylistAction(): Promise<void> {
+  const { channel, settings } = await requireChannelOrThrow();
+  await unlinkStreamPlaylist(channel, settings);
+  refresh();
+}
+
+/** Sammeln an- und ausschalten, ohne die Verknüpfung zu verlieren. */
+export async function togglePlaylistAction(form: FormData): Promise<void> {
+  const { channel, settings } = await requireChannelOrThrow();
+  const next = form.get('value') === 'on' ? true : !settings.playlist_enabled;
+
+  await updateSettings(channel.id, { playlist_enabled: next });
+  refresh();
+}
+
+/** Pro Sendung eine eigene Playlist anlegen lassen. */
+export async function togglePlaylistPerStreamAction(form: FormData): Promise<void> {
+  const { channel, settings } = await requireChannelOrThrow();
+  const next = form.get('value') === 'on' ? true : !settings.playlist_per_stream;
+
+  await updateSettings(channel.id, { playlist_per_stream: next });
   refresh();
 }

@@ -39,6 +39,8 @@ OBS-Overlay     ──▶  /api/overlay/<token>/state
 | `!clearqueue` | Mods | Queue leeren |
 | `!srblock` / `!srunblock` | Mods | Songs, Artists, Zuschauer, Worte sperren |
 | `!srlimit <key> <n>` | Mods | Limits live ändern |
+| `!playlist` | alle | Stream-Playlist mit Link anzeigen |
+| `!playlistneu` / `!playliston` / `!playlistoff` | Mods | Playlist neu anlegen, Sammeln steuern |
 | `!srhelp` | alle | Kurzhilfe passend zur Rolle |
 
 \* konfigurierbar: alle / nur Subs / nur VIPs+Mods / nur Mods
@@ -68,6 +70,13 @@ Vier Layouts (`card`, `bar`, `text`, `queue`), vier Looks (`glass`, `dark`, `lig
 frei wählbare Akzentfarbe, Cover, Fortschrittsbalken, „Wunsch von @…“, optionale
 Vorschau der nächsten Songs, Auto-Ausblenden bei Stille. Alles über Query-Parameter
 oder den Konfigurator im Dashboard – inklusive Live-Vorschau.
+
+### Stream-Playlist
+Jeder angenommene Wunsch landet automatisch in einer Spotify-Playlist – per
+Klick im Dashboard angelegt, pro Kanal ein- und ausschaltbar, im Chat über
+`!playlist` abrufbar. Optional entsteht bei jedem Streamstart eine frische
+Playlist mit Datum im Namen. **Dubletten werden übersprungen**, weil SongPilot
+sich merkt, was bereits drin liegt.
 
 ### Dashboard
 Aktueller Song mit Skip/Play/Pause, Live-Queue mit Entfernen und Vorziehen,
@@ -145,7 +154,7 @@ src/
 ├── middleware.ts                 nonce-CSP + Zugangsschutz
 supabase/migrations/              Schema, Funktionen, RLS
 worker/                           optionaler IRC-Reader (siehe worker/README.md)
-tests/                            237 Tests, inkl. echtem Postgres via PGlite
+tests/                            244 Tests, inkl. echtem Postgres via PGlite
 docs/                             Setup, Deployment, Architektur, OBS, Befehle
 ```
 
@@ -160,7 +169,7 @@ prüft anschließend `/api/health` der Live-URL. Ein roter Test deployt nicht.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
-npm test            # 237 Tests (201 Unit + 36 Postgres-Integration)
+npm test            # 244 Tests (208 Unit + 36 Postgres-Integration)
 npm run build       # Produktionsbuild
 ```
 
