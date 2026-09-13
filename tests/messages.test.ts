@@ -138,3 +138,35 @@ describe('Stream-Playlist', () => {
     expect(t('de', 'help.mod', { prefix: '!' })).toContain('!playlistneu');
   });
 });
+
+describe('Vertraute', () => {
+  it('bestaetigt Freischaltung und Entzug unterschiedlich', () => {
+    const added = t('de', 'trust.added', { user: 'Helfer' });
+    const removed = t('de', 'trust.removed', { user: 'Helfer' });
+
+    expect(added).toContain('Helfer');
+    expect(removed).toContain('Helfer');
+    expect(added).not.toBe(removed);
+  });
+
+  it('erklaert die Verwendung mit dem richtigen Prefix', () => {
+    expect(t('de', 'trust.usage', { prefix: '?' })).toContain('?srtrust');
+  });
+
+  it('hat alle Trust-Meldungen auch auf Englisch', () => {
+    for (const key of [
+      'trust.usage',
+      'trust.added',
+      'trust.already',
+      'trust.removed',
+      'trust.not_listed',
+      'trust.not_found',
+      'trust.is_mod',
+      'trust.list',
+      'trust.list_empty',
+    ] as const) {
+      expect(t('en', key, { user: 'X', prefix: '!', names: 'X' }).length).toBeGreaterThan(5);
+      expect(t('en', key)).not.toBe(key);
+    }
+  });
+});

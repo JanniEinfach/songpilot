@@ -139,7 +139,11 @@ Kurzhilfe, für Mods mit zusätzlicher Zeile.
 
 ## Für Mods und den Streamer
 
-Mods und der Broadcaster umgehen **alle** Limits: Cooldown, Requests pro Person,
+Mod-Befehle dürfen nutzen: der **Broadcaster**, **Twitch-Moderatoren** und
+**Vertraute** – Zuschauer, die der Streamer eigens freigeschaltet hat, ohne
+ihnen Twitch-Moderationsrechte zu geben (siehe unten).
+
+Alle drei umgehen **alle** Limits: Cooldown, Requests pro Person,
 Queue-Länge, Duplikat-Sperre, Songlänge, Explicit-Filter und Sperrlisten.
 
 ### `!skip`
@@ -223,6 +227,48 @@ Unterschiede zum Chat-Request:
 
 Optional lässt sich eine einzelne Belohnung auswählen; ohne Auswahl gilt jede
 Belohnung mit Texteingabe.
+
+### `!srtrust <name>` · `!sruntrust <name>` · `!srtrusted`
+Aliase: `!trust` · `!vertrauen` · `!untrust` · `!entziehen` · `!vertraute`
+
+```
+!srtrust musikfan42        schaltet frei
+!sruntrust musikfan42      entzieht wieder
+!srtrusted                 zeigt, wer freigeschaltet ist
+```
+
+⚠️ **`!srtrust` und `!sruntrust` dürfen nur echte Twitch-Moderatoren und der
+Broadcaster.** Vertraute selbst können *keine* weiteren Vertrauten ernennen –
+sonst ließe sich eine einmal vergebene Freischaltung beliebig weiterreichen
+und der Streamer verlöre die Kontrolle darüber, wer seine Musik steuert.
+
+`!srtrusted` darf jede:r mit Mod-Rechten, auch Vertraute – eine Liste
+anzusehen ist harmlos.
+
+---
+
+## Vertraute
+
+Nicht jede:r, der die Musik betreuen soll, braucht Twitch-Moderationsrechte.
+Mit **Vertrauten** schaltest du einzelne Zuschauer gezielt für die Mod-Befehle
+von SongPilot frei – ohne dass sie timeouten, bannen oder den Streamtitel
+ändern können.
+
+Einrichten im Dashboard unter **Vertraute** oder per `!srtrust <name>`.
+
+**Was Vertraute dürfen:** alles, was auch Mods dürfen – `!skip`, `!clearqueue`,
+`!srblock`, `!srlimit`, `!sron`/`!sroff`, `!playlistneu` und so weiter. Sie
+umgehen außerdem dieselben Limits wie Mods (Cooldown, Sperrlisten,
+Duplikat-Sperre) und dürfen auch dann wünschen, wenn „nur Subs" eingestellt ist.
+
+**Was Vertraute nicht dürfen:** weitere Vertraute ernennen oder entziehen.
+
+**Wie es technisch funktioniert:** Gespeichert wird die **Twitch-User-ID**,
+nicht der Name. Namen lassen sich ändern – eine Berechtigung darf dadurch weder
+verschwinden noch versehentlich auf jemand anderen übergehen. Der Bot schlägt
+den Status erst nach, wenn tatsächlich ein Befehl erkannt wurde, und nur bei
+Leuten, die nicht ohnehin Mod sind. Fällt die Abfrage aus, gilt im Zweifel:
+keine Rechte.
 
 ---
 

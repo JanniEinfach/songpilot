@@ -122,3 +122,42 @@ describe('Befehlsregister', () => {
     }
   });
 });
+
+describe('Zweistufige Rechte fuer Vertraute', () => {
+  it('kennt die Befehle zur Rechtevergabe', async () => {
+    const { findCommand } = await import('@/lib/bot/commands');
+
+    for (const name of ['srtrust', 'trust', 'vertrauen', 'sruntrust', 'untrust', 'srtrusted']) {
+      expect(findCommand(name), name).not.toBeNull();
+    }
+  });
+
+  it('erlaubt die Rechtevergabe NUR echten Moderatoren', async () => {
+    const { findCommand } = await import('@/lib/bot/commands');
+
+    // Duerfte ein Vertrauter weitere Vertraute ernennen, waere die
+    // Freischaltung eine Rechte-Eskalation.
+    expect(findCommand('srtrust')?.requiresRealMod).toBe(true);
+    expect(findCommand('sruntrust')?.requiresRealMod).toBe(true);
+
+    // Die Liste anzusehen ist harmlos - das duerfen auch Vertraute.
+    expect(findCommand('srtrusted')?.requiresRealMod).toBeFalsy();
+    expect(findCommand('srtrusted')?.modOnly).toBe(true);
+  });
+
+  it('schuetzt keinen anderen Befehl mit der zweiten Stufe', async () => {
+    const { ALL_COMMANDS } = await import('@/lib/bot/commands');
+
+    const strict = ALL_COMMANDS.filter((c) => c.requiresRealMod).map((c) => c.names[0]);
+    expect(strict.sort()).toEqual(['srtrust', 'sruntrust']);
+  });
+
+  it('macht die uebrigen Mod-Befehle fuer Vertraute nutzbar', async () => {
+    const { findCommand } = await import('@/lib/bot/commands');
+
+    for (const name of ['skip', 'clearqueue', 'srblock', 'srlimit', 'sron', 'playlistneu']) {
+      expect(findCommand(name)?.modOnly, name).toBe(true);
+      expect(findCommand(name)?.requiresRealMod, name).toBeFalsy();
+    }
+  });
+});

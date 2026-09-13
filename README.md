@@ -41,6 +41,7 @@ OBS-Overlay     ──▶  /api/overlay/<token>/state
 | `!srlimit <key> <n>` | Mods | Limits live ändern |
 | `!playlist` | alle | Stream-Playlist mit Link anzeigen |
 | `!playlistneu` / `!playliston` / `!playlistoff` | Mods | Playlist neu anlegen, Sammeln steuern |
+| `!srtrust` / `!sruntrust` / `!srtrusted` | echte Mods | Zuschauer für Mod-Befehle freischalten |
 | `!srhelp` | alle | Kurzhilfe passend zur Rolle |
 
 \* konfigurierbar: alle / nur Subs / nur VIPs+Mods / nur Mods
@@ -77,6 +78,13 @@ Klick im Dashboard angelegt, pro Kanal ein- und ausschaltbar, im Chat über
 `!playlist` abrufbar. Optional entsteht bei jedem Streamstart eine frische
 Playlist mit Datum im Namen. **Dubletten werden übersprungen**, weil SongPilot
 sich merkt, was bereits drin liegt.
+
+### Vertraute
+Nicht jede:r, der die Musik betreuen soll, braucht Twitch-Moderationsrechte.
+Einzelne Zuschauer lassen sich gezielt für die Mod-Befehle freischalten – im
+Dashboard oder per `!srtrust <name>`. Sie dürfen dann alles, was Mods dürfen,
+**außer** weitere Vertraute ernennen: sonst wäre die Freischaltung nicht mehr
+kontrollierbar. Gespeichert wird die stabile Twitch-User-ID, nicht der Name.
 
 ### Dashboard
 Aktueller Song mit Skip/Play/Pause, Live-Queue mit Entfernen und Vorziehen,
@@ -154,7 +162,7 @@ src/
 ├── middleware.ts                 nonce-CSP + Zugangsschutz
 supabase/migrations/              Schema, Funktionen, RLS
 worker/                           optionaler IRC-Reader (siehe worker/README.md)
-tests/                            244 Tests, inkl. echtem Postgres via PGlite
+tests/                            259 Tests, inkl. echtem Postgres via PGlite
 docs/                             Setup, Deployment, Architektur, OBS, Befehle
 ```
 
@@ -169,7 +177,7 @@ prüft anschließend `/api/health` der Live-URL. Ein roter Test deployt nicht.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
-npm test            # 244 Tests (208 Unit + 36 Postgres-Integration)
+npm test            # 259 Tests (222 Unit + 37 Postgres-Integration)
 npm run build       # Produktionsbuild
 ```
 

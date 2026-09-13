@@ -18,6 +18,7 @@ export const EXPECTED_TABLES = [
   'processed_events',
   'queue_items',
   'skip_votes',
+  'trusted_users',
 ] as const;
 
 export const EXPECTED_FUNCTIONS = [

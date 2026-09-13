@@ -4,6 +4,7 @@ import { PlaylistPanel } from '@/app/dashboard/_components/playlist-panel';
 import { QueuePanel } from '@/app/dashboard/_components/queue-panel';
 import { SettingsForm } from '@/app/dashboard/_components/settings-form';
 import { ConnectionPanel, NowPlayingPanel } from '@/app/dashboard/_components/status';
+import { TrustedPanel } from '@/app/dashboard/_components/trusted-panel';
 import { rotateOverlayTokenAction } from '@/app/dashboard/actions';
 import { SubmitButton } from '@/app/dashboard/_components/client-bits';
 import { appUrl, env } from '@/env';
@@ -11,6 +12,7 @@ import { requireChannel } from '@/lib/auth';
 import { ALL_COMMANDS } from '@/lib/bot/commands';
 import { listBlocklist, readStats } from '@/lib/db/misc';
 import { countPlaylistTracks } from '@/lib/db/playlist';
+import { listTrustedUsers } from '@/lib/db/trust';
 import type { ChannelRow } from '@/lib/db/types';
 import { findPlaying, listPending, listRecentlyPlayed, readNowPlaying } from '@/lib/db/queue';
 import { syncChannel } from '@/lib/player/sync';
@@ -64,8 +66,17 @@ export default async function DashboardPage({
     log.warn('dashboard.sync.failed', { channelId: channel.id, error: errorMessage(error) });
   }
 
-  const [snapshot, pending, playingItem, blocklist, stats, history, rewards, playlistTracks] =
-    await Promise.all([
+  const [
+    snapshot,
+    pending,
+    playingItem,
+    blocklist,
+    stats,
+    history,
+    rewards,
+    playlistTracks,
+    trustedUsers,
+  ] = await Promise.all([
     readNowPlaying(channel.id),
     listPending(channel.id, 50),
     findPlaying(channel.id),
@@ -74,6 +85,7 @@ export default async function DashboardPage({
     listRecentlyPlayed(channel.id, 6),
     loadRewards(channel),
     settings.playlist_id ? countPlaylistTracks(settings.playlist_id) : Promise.resolve(0),
+    listTrustedUsers(channel.id),
   ]);
 
   const remainingMs =
@@ -138,6 +150,7 @@ export default async function DashboardPage({
             spotifyConnected={Boolean(channel.spotify_refresh_token_enc)}
           />
           <BlocklistPanel entries={blocklist} />
+          <TrustedPanel users={trustedUsers} prefix={settings.command_prefix} />
         </div>
       </div>
 

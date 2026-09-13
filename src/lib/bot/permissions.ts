@@ -31,6 +31,12 @@ export type ChatterFlags = {
   isVip: boolean;
   isSubscriber: boolean;
   isFollower: boolean;
+  /**
+   * Vom Streamer freigeschaltet, ohne Twitch-Moderator zu sein.
+   * Kommt nicht aus den Badges, sondern aus der Datenbank - siehe
+   * `resolveTrust` im Router.
+   */
+  isTrusted: boolean;
 };
 
 /** Badge-Liste aus EventSub (`channel.chat.message`) auswerten. */
@@ -48,6 +54,8 @@ export function flagsFromBadges(
     // "founder" ist ein Sub-Badge der ersten Abonnenten.
     isSubscriber: sets.has('subscriber') || sets.has('founder'),
     isFollower: false,
+    // Steht nicht in den Badges - wird spaeter aus der Datenbank ergaenzt.
+    isTrusted: false,
   };
 }
 
@@ -68,12 +76,15 @@ export function flagsFromIrcTags(tags: Record<string, string>): ChatterFlags {
     isVip: sets.has('vip') || tags.vip === '1',
     isSubscriber: sets.has('subscriber') || sets.has('founder') || tags.subscriber === '1',
     isFollower: false,
+    isTrusted: false,
   };
 }
 
 export function highestRole(flags: ChatterFlags): ChatRole {
   if (flags.isBroadcaster) return 'broadcaster';
-  if (flags.isModerator) return 'moderator';
+  // Vertraute werden bewusst wie Moderatoren eingestuft - das ist der ganze
+  // Sinn der Freischaltung.
+  if (flags.isModerator || flags.isTrusted) return 'moderator';
   if (flags.isVip) return 'vip';
   if (flags.isSubscriber) return 'subscriber';
   if (flags.isFollower) return 'follower';
@@ -85,8 +96,25 @@ export function meetsMinRole(flags: ChatterFlags, minRole: MinRole): boolean {
   return RANK[highestRole(flags)] >= MIN_RANK[minRole];
 }
 
-/** Mods und Broadcaster duerfen Limits und Playback steuern. */
-export function isModerator(flags: ChatterFlags): boolean {
+/**
+ * Darf die Mod-Befehle von SongPilot nutzen: Broadcaster, Twitch-Moderatoren
+ * und vom Streamer freigeschaltete Vertraute.
+ *
+ * Bewusst nicht `isModerator` genannt - der Name soll tragen, dass hier auch
+ * Leute ohne Twitch-Moderationsrechte dabei sein koennen.
+ */
+export function hasModPowers(flags: ChatterFlags): boolean {
+  return flags.isBroadcaster || flags.isModerator || flags.isTrusted;
+}
+
+/**
+ * Echter Twitch-Moderator oder Broadcaster.
+ *
+ * Wichtig fuer die Verwaltung der Vertrauten: duerfte ein Vertrauter weitere
+ * Vertraute ernennen, waere die Freischaltung eine Rechte-Eskalation - einmal
+ * vergeben, nie wieder kontrollierbar.
+ */
+export function isRealModerator(flags: ChatterFlags): boolean {
   return flags.isBroadcaster || flags.isModerator;
 }
 

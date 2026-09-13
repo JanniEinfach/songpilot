@@ -101,6 +101,7 @@ export async function handleRedemption(event: RedemptionEvent): Promise<void> {
       // Bezahlt ist bezahlt: Limits werden hier ohnehin umgangen.
       isSubscriber: true,
       isFollower: true,
+      isTrusted: false,
     },
   };
 

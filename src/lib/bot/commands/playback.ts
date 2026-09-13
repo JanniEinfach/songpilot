@@ -1,7 +1,7 @@
 import 'server-only';
 
 import type { CommandSpec } from '@/lib/bot/context';
-import { isModerator } from '@/lib/bot/permissions';
+import { hasModPowers } from '@/lib/bot/permissions';
 import { findPlaying, readNowPlaying, voteSkip } from '@/lib/db/queue';
 import { changeVolume, skipCurrent, togglePlayback } from '@/lib/player/controls';
 import { clampInt } from '@/lib/util/misc';
@@ -32,7 +32,7 @@ export const voteSkipCommand: CommandSpec = {
     if (!ctx.chatter.id) return null;
 
     // Mods skippen direkt, ohne Abstimmung.
-    if (isModerator(ctx.chatter.flags)) {
+    if (hasModPowers(ctx.chatter.flags)) {
       const direct = await skipCurrent(ctx.channel, ctx.settings);
       if (!direct.ok) return controlError(ctx, direct.error);
       return ctx.tr('skip.done', { title: direct.title ?? '' });

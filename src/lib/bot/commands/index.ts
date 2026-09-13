@@ -32,6 +32,11 @@ import {
   wrongSongCommand,
 } from '@/lib/bot/commands/queue';
 import { songRequestCommand } from '@/lib/bot/commands/songrequest';
+import {
+  trustCommand,
+  trustedListCommand,
+  untrustCommand,
+} from '@/lib/bot/commands/trust';
 
 /** Reihenfolge ist nur fuer die Dokumentation relevant. */
 export const ALL_COMMANDS: readonly CommandSpec[] = [
@@ -57,6 +62,9 @@ export const ALL_COMMANDS: readonly CommandSpec[] = [
   playlistNewCommand,
   playlistOnCommand,
   playlistOffCommand,
+  trustCommand,
+  untrustCommand,
+  trustedListCommand,
   helpCommand,
 ];
 

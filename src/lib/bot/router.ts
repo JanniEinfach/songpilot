@@ -4,7 +4,8 @@ import { findCommand } from '@/lib/bot/commands';
 import type { Chatter, CommandContext } from '@/lib/bot/context';
 import { normalizeLang, translator } from '@/lib/bot/messages';
 import { parseCommand } from '@/lib/bot/parse';
-import { isModerator } from '@/lib/bot/permissions';
+import { hasModPowers, isRealModerator, type ChatterFlags } from '@/lib/bot/permissions';
+import { isTrustedUser } from '@/lib/db/trust';
 import type { ChannelRow, RequestSource, SettingsRow } from '@/lib/db/types';
 import { replyInChat } from '@/lib/twitch/chat';
 import { errorMessage, log } from '@/lib/util/log';
@@ -25,6 +26,25 @@ export type DispatchOutcome = {
 };
 
 /**
+ * Ergaenzt die Badge-Rechte um die Freischaltung aus der Datenbank.
+ *
+ * Wer ohnehin Moderator oder Broadcaster ist, braucht die Abfrage nicht -
+ * das spart bei jedem Mod-Befehl eine Datenbankrunde. Faellt die Abfrage aus,
+ * gilt der Chatter als nicht freigeschaltet: im Zweifel weniger Rechte.
+ */
+async function resolveTrust(channelId: string, chatter: Chatter): Promise<ChatterFlags> {
+  if (!chatter.id || isRealModerator(chatter.flags)) return chatter.flags;
+
+  try {
+    const trusted = await isTrustedUser(channelId, chatter.id);
+    return trusted ? { ...chatter.flags, isTrusted: true } : chatter.flags;
+  } catch (error) {
+    log.warn('bot.trust.lookup.failed', { channelId, error: errorMessage(error) });
+    return chatter.flags;
+  }
+}
+
+/**
  * Nimmt eine Chat-Nachricht, findet den passenden Command, prueft Rechte,
  * fuehrt ihn aus und schickt die Antwort in den Chat.
  *
@@ -40,7 +60,15 @@ export async function dispatchMessage(input: DispatchInput): Promise<DispatchOut
   const command = findCommand(parsed.name);
   if (!command) return { handled: false };
 
-  if (command.modOnly && !isModerator(chatter.flags)) {
+  // Erst jetzt nachschlagen, ob der Chatter freigeschaltet ist: nur fuer
+  // erkannte Befehle, und nur wenn es ueberhaupt etwas aendern kann.
+  const flags = await resolveTrust(channel.id, chatter);
+  const effective: Chatter = { ...chatter, flags };
+
+  if (command.requiresRealMod && !isRealModerator(flags)) {
+    return { handled: false };
+  }
+  if (command.modOnly && !hasModPowers(flags)) {
     return { handled: false };
   }
 
@@ -49,7 +77,7 @@ export async function dispatchMessage(input: DispatchInput): Promise<DispatchOut
   const context: CommandContext = {
     channel,
     settings,
-    chatter,
+    chatter: effective,
     args: parsed.args,
     rest: parsed.rest,
     messageId: input.messageId,

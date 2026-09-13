@@ -80,6 +80,16 @@ const de = {
   'block.usage': 'So gehts: {prefix}srblock song|artist|user <Wert>',
   'block.none': '"{value}" stand nicht auf der Sperrliste.',
 
+  'trust.usage': 'So gehts: {prefix}srtrust <name> – der/die darf danach die Mod-Befehle nutzen.',
+  'trust.added': '🤝 @{user} darf jetzt die Mod-Befehle von SongPilot nutzen.',
+  'trust.already': '@{user} ist bereits freigeschaltet.',
+  'trust.removed': '@{user} ist nicht mehr freigeschaltet.',
+  'trust.not_listed': '@{user} war gar nicht freigeschaltet.',
+  'trust.not_found': 'Den Twitch-Account "{user}" gibt es nicht.',
+  'trust.is_mod': '@{user} ist ohnehin Moderator – die Freischaltung ändert daran nichts.',
+  'trust.list': '🤝 Freigeschaltet: {names}',
+  'trust.list_empty': 'Es ist niemand zusätzlich freigeschaltet.',
+
   'limit.done': '⚙ Limit gesetzt: {key} = {value}.',
   'limit.usage': 'So gehts: {prefix}srlimit user|queue|cooldown|length <Zahl>',
 
@@ -171,6 +181,16 @@ const en: Record<MessageKey, string> = {
   'block.removed': '✅ Removed "{value}" from the block list.',
   'block.usage': 'Usage: {prefix}srblock song|artist|user <value>',
   'block.none': '"{value}" was not on the block list.',
+
+  'trust.usage': 'Usage: {prefix}srtrust <name> – they can then use the mod commands.',
+  'trust.added': '🤝 @{user} can now use the SongPilot mod commands.',
+  'trust.already': '@{user} is already trusted.',
+  'trust.removed': '@{user} is no longer trusted.',
+  'trust.not_listed': '@{user} was not trusted anyway.',
+  'trust.not_found': 'There is no Twitch account called "{user}".',
+  'trust.is_mod': '@{user} is a moderator anyway – trusting changes nothing.',
+  'trust.list': '🤝 Trusted: {names}',
+  'trust.list_empty': 'Nobody is additionally trusted.',
 
   'limit.done': '⚙ Limit updated: {key} = {value}.',
   'limit.usage': 'Usage: {prefix}srlimit user|queue|cooldown|length <number>',

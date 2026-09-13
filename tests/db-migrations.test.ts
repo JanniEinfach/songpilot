@@ -149,6 +149,20 @@ describe('Migrationen', () => {
     expect(result.rows[0]!.data_type).toContain('timestamp');
   });
 
+  it('schluesselt Vertraute ueber die stabile Twitch-ID', async () => {
+    // Logins lassen sich aendern - eine Berechtigung darf dadurch weder
+    // verschwinden noch versehentlich auf jemand anderen uebergehen.
+    const key = await db.query<{ column_name: string }>(`
+      select a.attname as column_name
+      from pg_index i
+      join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+      where i.indrelid = 'public.trusted_users'::regclass and i.indisprimary
+      order by a.attname
+    `);
+
+    expect(key.rows.map((r) => r.column_name)).toEqual(['channel_id', 'twitch_user_id']);
+  });
+
   it('aktiviert RLS auf allen Tabellen und legt keine Policies an', async () => {
     const tables = await db.query<{ relname: string; relrowsecurity: boolean }>(`
       select relname, relrowsecurity from pg_class

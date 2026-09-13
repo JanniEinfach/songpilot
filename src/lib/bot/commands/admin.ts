@@ -1,7 +1,7 @@
 import 'server-only';
 
 import type { CommandSpec } from '@/lib/bot/context';
-import { isModerator } from '@/lib/bot/permissions';
+import { hasModPowers } from '@/lib/bot/permissions';
 import { updateSettings } from '@/lib/db/channels';
 import { addBlock, removeBlockByValue } from '@/lib/db/misc';
 import { clearQueue, findPlaying } from '@/lib/db/queue';
@@ -161,7 +161,7 @@ export const helpCommand: CommandSpec = {
       voteskip: ctx.settings.vote_skip_enabled ? ` · ${prefix}voteskip` : '',
     });
 
-    if (!isModerator(ctx.chatter.flags)) return viewer;
+    if (!hasModPowers(ctx.chatter.flags)) return viewer;
     return `${viewer} || ${ctx.tr('help.mod', { prefix })}`;
   },
 };

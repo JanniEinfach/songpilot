@@ -10,6 +10,7 @@ import { encryptSecret } from '@/lib/crypto';
 import { rotateOverlayToken, updateChannel, updateSettings } from '@/lib/db/channels';
 import { addBlock, removeBlock } from '@/lib/db/misc';
 import { clearQueue, findItem, promote, setStatus } from '@/lib/db/queue';
+import { addTrustedUser, removeTrustedUser } from '@/lib/db/trust';
 import type { BlockKind, SettingsRow } from '@/lib/db/types';
 import { skipCurrent, togglePlayback } from '@/lib/player/controls';
 import {
@@ -22,6 +23,8 @@ import { parsePlaylistId } from '@/lib/spotify/parse';
 import { disconnectSpotify } from '@/lib/spotify/tokens';
 import { ALLOWED_PREFIXES } from '@/lib/twitch/config';
 import { ensureSubscriptions } from '@/lib/twitch/eventsub';
+import { getUserByLogin } from '@/lib/twitch/helix';
+import { appToken } from '@/lib/twitch/tokens';
 import { refreshLiveStatus } from '@/lib/twitch/live';
 import { errorMessage, log } from '@/lib/util/log';
 
@@ -128,6 +131,8 @@ export async function addSongAction(form: FormData): Promise<void> {
         isVip: false,
         isSubscriber: true,
         isFollower: true,
+        // Aus dem Dashboard heraus ist der Streamer selbst am Werk.
+        isTrusted: false,
       },
     },
     input: query,
@@ -380,5 +385,55 @@ export async function togglePlaylistPerStreamAction(form: FormData): Promise<voi
   const next = form.get('value') === 'on' ? true : !settings.playlist_per_stream;
 
   await updateSettings(channel.id, { playlist_per_stream: next });
+  refresh();
+}
+
+// ---------------------------------------------------------------------------
+// Vertraute
+// ---------------------------------------------------------------------------
+
+/**
+ * Schaltet einen Zuschauer für die Mod-Befehle frei.
+ *
+ * Nachgeschlagen wird über Twitch, damit die stabile User-ID gespeichert werden
+ * kann – ein Login lässt sich ändern, eine Berechtigung darf dadurch weder
+ * verschwinden noch auf jemand anderen übergehen.
+ */
+export async function addTrustedAction(form: FormData): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+
+  const login = text(form, 'login').replace(/^@/, '').toLowerCase();
+  if (!/^[a-z0-9_]{3,25}$/.test(login)) {
+    throw new Error('Das ist kein gültiger Twitch-Name.');
+  }
+
+  const token = await appToken();
+  if (!token.ok) throw new Error('Twitch ist gerade nicht erreichbar.');
+
+  const user = await getUserByLogin(token.value, login);
+  if (!user.ok) throw new Error(`Den Twitch-Account "${login}" gibt es nicht.`);
+
+  if (user.value.id === channel.twitch_user_id) {
+    throw new Error('Du bist der Broadcaster – du hast die Rechte ohnehin.');
+  }
+
+  await addTrustedUser({
+    channelId: channel.id,
+    twitchUserId: user.value.id,
+    twitchLogin: user.value.login,
+    displayName: user.value.display_name,
+    addedBy: channel.twitch_login,
+  });
+
+  refresh();
+}
+
+export async function removeTrustedAction(form: FormData): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+
+  const twitchUserId = text(form, 'twitchUserId');
+  if (!twitchUserId) return;
+
+  await removeTrustedUser(channel.id, { twitchUserId });
   refresh();
 }

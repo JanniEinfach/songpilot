@@ -31,8 +31,14 @@ export type CommandHandler = (ctx: CommandContext) => Promise<string | null>;
 export type CommandSpec = {
   /** Erster Eintrag ist der kanonische Name (fuer die Hilfe). */
   names: readonly string[];
-  /** Nur Mods und Broadcaster. */
+  /** Mods, Broadcaster und freigeschaltete Vertraute. */
   modOnly?: boolean;
+  /**
+   * Nur echte Twitch-Moderatoren und der Broadcaster - Vertraute ausgenommen.
+   * Fuer alles, was die Rechtevergabe selbst betrifft: duerfte ein
+   * Vertrauter weitere Vertraute ernennen, waere das eine Eskalation.
+   */
+  requiresRealMod?: boolean;
   handler: CommandHandler;
 };
 

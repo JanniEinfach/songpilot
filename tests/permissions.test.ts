@@ -4,8 +4,9 @@ import {
   effectiveRequestLimit,
   flagsFromBadges,
   flagsFromIrcTags,
+  hasModPowers,
   highestRole,
-  isModerator,
+  isRealModerator,
   meetsMinRole,
   type ChatterFlags,
 } from '@/lib/bot/permissions';
@@ -16,6 +17,7 @@ const viewer: ChatterFlags = {
   isVip: false,
   isSubscriber: false,
   isFollower: false,
+  isTrusted: false,
 };
 
 describe('flagsFromBadges (EventSub)', () => {
@@ -100,11 +102,56 @@ describe('meetsMinRole', () => {
   });
 });
 
-describe('isModerator', () => {
+describe('hasModPowers', () => {
   it('erkennt Mods und Broadcaster', () => {
-    expect(isModerator(viewer)).toBe(false);
-    expect(isModerator({ ...viewer, isModerator: true })).toBe(true);
-    expect(isModerator({ ...viewer, isBroadcaster: true })).toBe(true);
+    expect(hasModPowers(viewer)).toBe(false);
+    expect(hasModPowers({ ...viewer, isModerator: true })).toBe(true);
+    expect(hasModPowers({ ...viewer, isBroadcaster: true })).toBe(true);
+  });
+
+  it('schliesst freigeschaltete Vertraute ein', () => {
+    expect(hasModPowers({ ...viewer, isTrusted: true })).toBe(true);
+  });
+});
+
+describe('isRealModerator', () => {
+  it('erkennt nur echte Twitch-Rollen', () => {
+    expect(isRealModerator({ ...viewer, isModerator: true })).toBe(true);
+    expect(isRealModerator({ ...viewer, isBroadcaster: true })).toBe(true);
+  });
+
+  it('schliesst Vertraute AUS', () => {
+    // Duerfte ein Vertrauter weitere Vertraute ernennen, waere die
+    // Freischaltung eine Rechte-Eskalation.
+    expect(isRealModerator({ ...viewer, isTrusted: true })).toBe(false);
+  });
+
+  it('unterscheidet sich genau in diesem Punkt von hasModPowers', () => {
+    const trusted = { ...viewer, isTrusted: true };
+
+    expect(hasModPowers(trusted)).toBe(true);
+    expect(isRealModerator(trusted)).toBe(false);
+  });
+});
+
+describe('Vertraute in der Rollenhierarchie', () => {
+  it('zaehlen als Moderator', () => {
+    expect(highestRole({ ...viewer, isTrusted: true })).toBe('moderator');
+  });
+
+  it('duerfen auch bei "nur Subs" wuenschen', () => {
+    expect(meetsMinRole({ ...viewer, isTrusted: true }, 'subscriber')).toBe(true);
+    expect(meetsMinRole({ ...viewer, isTrusted: true }, 'moderator')).toBe(true);
+  });
+
+  it('kommen nicht aus den Badges', () => {
+    // Der Wert stammt aus der Datenbank; die Badge-Auswertung muss ihn
+    // immer auf false setzen, sonst koennte man ihn sich erschwindeln.
+    const fromBadges = flagsFromBadges([{ set_id: 'vip' }], '42', '7');
+    const fromIrc = flagsFromIrcTags({ badges: 'vip/1', vip: '1' });
+
+    expect(fromBadges.isTrusted).toBe(false);
+    expect(fromIrc.isTrusted).toBe(false);
   });
 });
 

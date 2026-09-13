@@ -4,7 +4,7 @@ import type { Chatter } from '@/lib/bot/context';
 import type { Translator } from '@/lib/bot/messages';
 import {
   effectiveRequestLimit,
-  isModerator,
+  hasModPowers,
   meetsMinRole,
   roleLabelKey,
 } from '@/lib/bot/permissions';
@@ -79,7 +79,7 @@ function pickPlayable(tracks: SpotifyTrack[]): SpotifyTrack | null {
  */
 export async function addRequest(request: AddRequestInput): Promise<AddRequestOutcome> {
   const { channel, settings, chatter, tr } = request;
-  const mod = isModerator(chatter.flags);
+  const mod = hasModPowers(chatter.flags);
   const prefix = settings.command_prefix;
 
   // --- 1) Grundsaetzliche Verfuegbarkeit ---------------------------------
