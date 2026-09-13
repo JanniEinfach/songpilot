@@ -16,10 +16,22 @@ export function Hero({ loggedIn }: { loggedIn: boolean }) {
         <div>
           <p className="eyebrow">Twitch · Spotify · OBS</p>
 
-          <h1 style={{ fontSize: 'var(--step-4)', marginBlock: '0.35em 0.45em' }}>
+          {/* Eigene Groesse statt --step-4: bei voller Groesse laeuft die
+              Zeile "Dein Chat wuenscht" um und die Ueberschrift braucht fuenf
+              Zeilen - der Knopf rutscht dann unter die Falz. */}
+          <h1
+            style={{
+              fontSize: 'clamp(2.5rem, 1.5rem + 3.6vw, 4.3rem)',
+              marginBlock: '0.3em 0.45em',
+            }}
+          >
             Dein Chat wünscht sich Songs.
             <br />
-            <span style={{ color: 'var(--color-mint)' }}>SongPilot spielt sie ab.</span>
+            {/* Geschuetztes Leerzeichen: sonst bleibt "ab." als einzelnes
+                Wort in der letzten Zeile stehen. */}
+            <span style={{ color: 'var(--color-mint)' }}>
+              SongPilot spielt sie{'\u00a0'}ab.
+            </span>
           </h1>
 
           <p

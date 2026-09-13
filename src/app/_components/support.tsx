@@ -49,43 +49,24 @@ export function SupportCard({ compact = false }: { compact?: boolean }) {
         </p>
       </div>
 
-      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+      {/* Eine Kachel je Stufe statt Knopf plus separater Erklaerliste: der
+          Betrag stand sonst zweimal da, einmal im Knopf und einmal darunter. */}
+      <div className="support-grid">
         {tiers.map((tier, index) => (
-          <a
-            key={tier.amount}
-            className={`btn ${index === 1 ? 'btn--primary' : ''}`}
-            href={tier.href}
-            {...LINK_PROPS}
-          >
-            <span style={{ fontFamily: 'var(--font-mono)' }}>{tier.amount} €</span>
-            <span style={{ opacity: 0.75, fontWeight: 500 }}>{tier.label}</span>
+          <a key={tier.amount} className="support-tier" href={tier.href} {...LINK_PROPS}>
+            <span className="support-tier__amount">{tier.amount} €</span>
+            <span className="support-tier__label">{tier.label}</span>
+            <span className="support-tier__note">{tier.note}</span>
+            {index === 1 && <span className="support-tier__mark" aria-hidden />}
           </a>
         ))}
-        <a className="btn btn--ghost" href={base} {...LINK_PROPS}>
+      </div>
+
+      <div>
+        <a className="btn btn--ghost btn--tiny" href={base} {...LINK_PROPS}>
           Anderer Betrag
         </a>
       </div>
-
-      <ul
-        style={{
-          listStyle: 'none',
-          margin: 0,
-          padding: 0,
-          display: 'grid',
-          gap: '0.2rem',
-          fontSize: '0.74rem',
-          color: 'var(--color-ink-4)',
-        }}
-      >
-        {tiers.map((tier) => (
-          <li key={tier.amount}>
-            <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--color-ink-3)' }}>
-              {tier.amount} €
-            </span>{' '}
-            {tier.note}
-          </li>
-        ))}
-      </ul>
 
       <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--color-ink-4)' }}>
         Ohne Gegenleistung: alle Funktionen bleiben für alle offen, mit und ohne Beitrag.

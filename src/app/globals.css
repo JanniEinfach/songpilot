@@ -471,8 +471,11 @@ input[type='checkbox'] {
 .hero-grid {
   display: grid;
   gap: clamp(2rem, 1rem + 4vw, 4rem);
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-  align-items: end;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  /* Mittig statt unten buendig: die Textspalte ist deutlich hoeher als die
+     Vorschau, am unteren Rand ausgerichtet steht die Karte sonst allein in
+     einer grossen Leere. */
+  align-items: center;
 }
 
 @media (max-width: 900px) {
@@ -569,4 +572,71 @@ input[type='checkbox'] {
   display: grid;
   gap: 0.85rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+
+/* --------------------------------------------------------------------------
+   Unterstuetzen
+   Drei gleichwertige Kacheln. Die mittlere ist dezent hervorgehoben - nicht
+   um zu draengen, sondern weil eine Auswahl ohne Vorschlag laenger dauert.
+   -------------------------------------------------------------------------- */
+
+.support-grid {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}
+
+.support-tier {
+  position: relative;
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--color-line-soft);
+  border-radius: 14px;
+  background: oklch(100% 0 0 / 0.028);
+  transition:
+    transform 160ms var(--ease-expo),
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.support-tier:hover {
+  transform: translateY(-2px);
+  border-color: oklch(80% 0.17 165 / 0.45);
+  background: oklch(80% 0.17 165 / 0.07);
+}
+
+.support-tier:focus-visible {
+  outline: 2px solid var(--color-mint);
+  outline-offset: 2px;
+}
+
+.support-tier__amount {
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  letter-spacing: -0.02em;
+}
+
+.support-tier__label {
+  font-size: 0.82rem;
+  font-weight: 560;
+  color: var(--color-mint);
+}
+
+.support-tier__note {
+  font-size: 0.72rem;
+  color: var(--color-ink-4);
+  line-height: 1.35;
+}
+
+/* Markierung der mittleren Stufe: ein Strich, kein Etikett. */
+.support-tier__mark {
+  position: absolute;
+  inset-inline: 0.9rem;
+  top: -1px;
+  height: 2px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, transparent, var(--color-mint), transparent);
 }
