@@ -8,7 +8,9 @@ import {
   meetsMinRole,
   roleLabelKey,
 } from '@/lib/bot/permissions';
-import { findBlocks, listWordBlocks } from '@/lib/db/misc';
+import { mirrorToPartner } from '@/lib/bot/coop-mirror';
+import { findFilterReason } from '@/lib/bot/filters';
+import { findBlocks } from '@/lib/db/misc';
 import { enqueue, listPending, readNowPlaying, setStatus } from '@/lib/db/queue';
 import type { ChannelRow, RequestSource, SettingsRow } from '@/lib/db/types';
 import { collectInPlaylist } from '@/lib/player/playlist';
@@ -39,7 +41,7 @@ import {
 import { resolveMusicLink } from '@/lib/music/lookup';
 import { buildSearchQuery } from '@/lib/spotify/parse';
 import { errorMessage, log } from '@/lib/util/log';
-import { formatDuration, formatWait, normalizeForCompare, sanitizeChatInput } from '@/lib/util/misc';
+import { formatDuration, formatWait, sanitizeChatInput } from '@/lib/util/misc';
 
 export type AddRequestInput = {
   channel: ChannelRow;
@@ -233,6 +235,18 @@ export async function addRequest(request: AddRequestInput): Promise<AddRequestOu
   const itemId = outcome.item_id;
   const position = outcome.queue_position ?? 1;
 
+  // --- 5b) Koop: Wunsch beim Partner spiegeln ---------------------------
+  // Laeuft keine Sitzung, kostet das genau eine schlanke Abfrage und die
+  // Funktion verhaelt sich exakt wie vorher. Ein Fehler hier darf den bereits
+  // angenommenen Wunsch nie kippen - mirrorToPartner wirft deshalb nie.
+  const mirror = await mirrorToPartner({
+    channel,
+    summary,
+    requestedById: chatter.id,
+    requestedByName: chatter.displayName || chatter.login,
+    source: request.source,
+  });
+
   // --- 6) Stream-Playlist -----------------------------------------------
   // Bewusst ohne Fehlerbehandlung an dieser Stelle: collectInPlaylist ist
   // "best effort" und wirft nie. Eine nicht geschriebene Playlist-Zeile darf
@@ -268,7 +282,7 @@ export async function addRequest(request: AddRequestInput): Promise<AddRequestOu
   }
 
   // --- 8) Antwort bauen --------------------------------------------------
-  const reply = await buildAddedReply({
+  const base = await buildAddedReply({
     channel,
     itemId,
     position,
@@ -277,6 +291,12 @@ export async function addRequest(request: AddRequestInput): Promise<AddRequestOu
     tr,
     lang: settings.language,
   });
+
+  // Sichtbar machen, dass der Wunsch zusaetzlich nebenan gelandet ist - sonst
+  // merkt niemand, dass die Kopplung ueberhaupt laeuft.
+  const reply = mirror.mirrored
+    ? `${base} ${tr('coop.also_sent', { partner: mirror.partner.twitch_display_name || mirror.partner.twitch_login })}`
+    : base;
 
   log.info('request.accepted', {
     channelId: channel.id,
@@ -360,7 +380,13 @@ async function searchByHint(
   return pickBestCandidate(scored, hint)?.track ?? null;
 }
 
-/** Sperrliste + Laenge + Explicit. Gibt die Absage zurueck oder `null`. */
+/**
+ * Uebersetzt das Pruefergebnis in eine Absage fuer den Chat.
+ *
+ * Die Pruefung selbst steht in `findFilterReason` - sie wird auch beim
+ * Spiegeln in eine Koop-Queue gebraucht, und dort gibt es niemanden, dem man
+ * antworten koennte.
+ */
 async function applyContentFilters(
   channelId: string,
   settings: SettingsRow,
@@ -370,46 +396,30 @@ async function applyContentFilters(
 ): Promise<string | null> {
   if (mod) return null;
 
-  const seconds = Math.round(summary.durationMs / 1000);
-  if (settings.max_song_seconds > 0 && seconds > settings.max_song_seconds) {
-    return tr('sr.too_long', {
-      title: summary.name,
-      length: formatDuration(summary.durationMs),
-      max: formatDuration(settings.max_song_seconds * 1000),
-    });
-  }
-  if (settings.min_song_seconds > 0 && seconds < settings.min_song_seconds) {
-    return tr('sr.too_short', {
-      title: summary.name,
-      length: formatDuration(summary.durationMs),
-      min: formatDuration(settings.min_song_seconds * 1000),
-    });
-  }
-  if (!settings.allow_explicit && summary.explicit) {
-    return tr('sr.explicit_blocked', { title: summary.name });
-  }
+  const reason = await findFilterReason(channelId, settings, summary);
+  if (!reason) return null;
 
-  const blocks = await findBlocks(channelId, {
-    trackId: summary.id,
-    artistIds: summary.artistIds,
-  });
-
-  if (blocks.some((block) => block.kind === 'track')) {
-    return tr('sr.blocked_track', { title: summary.name });
+  switch (reason.kind) {
+    case 'too_long':
+      return tr('sr.too_long', {
+        title: summary.name,
+        length: formatDuration(summary.durationMs),
+        max: formatDuration(reason.max * 1000),
+      });
+    case 'too_short':
+      return tr('sr.too_short', {
+        title: summary.name,
+        length: formatDuration(summary.durationMs),
+        min: formatDuration(reason.min * 1000),
+      });
+    case 'explicit':
+      return tr('sr.explicit_blocked', { title: summary.name });
+    case 'blocked_artist':
+      return tr('sr.blocked_artist', { artist: reason.label });
+    case 'blocked_track':
+    case 'blocked_word':
+      return tr('sr.blocked_track', { title: summary.name });
   }
-  const blockedArtist = blocks.find((block) => block.kind === 'artist');
-  if (blockedArtist) {
-    return tr('sr.blocked_artist', { artist: blockedArtist.label ?? summary.artistNames });
-  }
-
-  const words = await listWordBlocks(channelId);
-  if (words.length > 0) {
-    const haystack = normalizeForCompare(`${summary.name} ${summary.artistNames}`);
-    const hit = words.find((word) => haystack.includes(normalizeForCompare(word)));
-    if (hit) return tr('sr.blocked_track', { title: summary.name });
-  }
-
-  return null;
 }
 
 /** Bestaetigung inkl. Position und geschaetzter Wartezeit. */

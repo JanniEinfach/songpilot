@@ -8,6 +8,7 @@ import { translator } from '@/lib/bot/messages';
 import { addRequest } from '@/lib/bot/request';
 import { encryptSecret } from '@/lib/crypto';
 import { rotateOverlayToken, updateChannel, updateSettings } from '@/lib/db/channels';
+import { endCoop, findChannelForCoop, inviteCoop, respondCoop } from '@/lib/db/coop';
 import { addBlock, removeBlock } from '@/lib/db/misc';
 import { clearQueue, findItem, promote, setStatus } from '@/lib/db/queue';
 import { addTrustedUser, removeTrustedUser } from '@/lib/db/trust';
@@ -435,5 +436,60 @@ export async function removeTrustedAction(form: FormData): Promise<void> {
   if (!twitchUserId) return;
 
   await removeTrustedUser(channel.id, { twitchUserId });
+  refresh();
+}
+
+// ---------------------------------------------------------------------------
+// Gemeinsame Song-Requests (Koop)
+// ---------------------------------------------------------------------------
+
+/**
+ * Lädt einen anderen Streamer ein.
+ *
+ * Eingeladen wird über den Twitch-Namen, nachgeschlagen wird aber der bei
+ * SongPilot registrierte Kanal: ohne eigenen Account gäbe es keine Queue, in
+ * die gespiegelt werden könnte, und niemanden, der zustimmen kann.
+ */
+export async function inviteCoopAction(form: FormData): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+
+  const login = text(form, 'login').replace(/^@/, '').toLowerCase();
+  if (!/^[a-z0-9_]{3,25}$/.test(login)) {
+    throw new Error('Das ist kein gültiger Twitch-Name.');
+  }
+  if (login === channel.twitch_login.toLowerCase()) {
+    throw new Error('Dich selbst einzuladen ergibt wenig Sinn.');
+  }
+
+  const partner = await findChannelForCoop(login);
+  if (!partner) {
+    throw new Error(
+      `"${login}" nutzt SongPilot noch nicht. Er muss sich einmal unter ` +
+        'songpilot.vercel.app mit Twitch anmelden – danach kannst du ihn einladen.',
+    );
+  }
+
+  const session = await inviteCoop(channel.id, partner.id);
+  if (!session) {
+    throw new Error(
+      'Einladung nicht möglich – einer von euch steckt noch in einer anderen ' +
+        'Sitzung. Beendet die erst.',
+    );
+  }
+
+  refresh();
+}
+
+/** Einladung annehmen oder ablehnen. */
+export async function respondCoopAction(form: FormData): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+  await respondCoop(channel.id, form.get('accept') === 'true');
+  refresh();
+}
+
+/** Beendet die Kopplung – immer für beide Seiten. */
+export async function endCoopAction(): Promise<void> {
+  const { channel } = await requireChannelOrThrow();
+  await endCoop(channel.id);
   refresh();
 }

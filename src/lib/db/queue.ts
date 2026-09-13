@@ -63,6 +63,21 @@ export async function enqueue(input: EnqueueInput): Promise<EnqueueResult> {
   return row;
 }
 
+/**
+ * Traegt nach, aus welchem Kanal ein gespiegelter Wunsch stammt.
+ *
+ * Eigener Schritt statt eines weiteren Parameters von sp_enqueue: die Funktion
+ * laeuft bei jedem Wunsch, dieser Weg nur bei aktiver Koop-Sitzung.
+ */
+export async function setOriginChannel(itemId: string, originChannelId: string): Promise<void> {
+  const result = await db()
+    .from(QUEUE_TABLE)
+    .update({ origin_channel_id: originChannelId })
+    .eq('id', itemId);
+
+  if (result.error) throw new Error(`DB-Fehler (setOriginChannel): ${result.error.message}`);
+}
+
 /** Reserviert den naechsten Song fuer die Uebergabe an Spotify. */
 export async function claimNext(channelId: string): Promise<QueueItemRow | null> {
   const result = await db().rpc('sp_claim_next', { p_channel: channelId });

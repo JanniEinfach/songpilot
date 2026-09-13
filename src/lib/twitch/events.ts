@@ -6,6 +6,7 @@ import { flagsFromBadges } from '@/lib/bot/permissions';
 import { addRequest } from '@/lib/bot/request';
 import { dispatchMessage } from '@/lib/bot/router';
 import { findChannelByTwitchUserId, getSettings, updateChannel } from '@/lib/db/channels';
+import { endCoop, findCoopSession } from '@/lib/db/coop';
 import { clearQueue } from '@/lib/db/queue';
 import { rotatePlaylistForStream } from '@/lib/player/playlist';
 import { replyInChat } from '@/lib/twitch/chat';
@@ -176,6 +177,29 @@ export async function handleStreamStatus(
     const removed = settings.offline_requests
       ? 0
       : await clearQueue(channel.id, 'stream_offline');
+
+
+    // Gemeinsame Requests enden mit dem Stream - fuer beide Seiten.
+    //
+    // Ausdrueckliche Anforderung: die Kopplung ist eine Zusatzfunktion, die
+    // man jedes Mal neu einschaltet, kein Dauerzustand. Wuerde sie den Stream
+    // ueberleben, landeten am naechsten Tag unbemerkt fremde Wuensche in der
+    // Queue - genau das soll nicht passieren.
+    try {
+      const session = await findCoopSession(channel.id);
+      if (session) {
+        await endCoop(channel.id);
+        log.info('events.coop.ended_offline', {
+          channelId: channel.id,
+          partner: session.partnerChannelId,
+        });
+      }
+    } catch (error) {
+      log.warn('events.coop.end.failed', {
+        channelId: channel.id,
+        error: errorMessage(error),
+      });
+    }
 
     log.info('events.stream.offline', { channelId: channel.id, removed });
   } else {

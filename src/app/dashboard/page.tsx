@@ -4,6 +4,7 @@ import { PlaylistPanel } from '@/app/dashboard/_components/playlist-panel';
 import { QueuePanel } from '@/app/dashboard/_components/queue-panel';
 import { SettingsForm } from '@/app/dashboard/_components/settings-form';
 import { ConnectionPanel, NowPlayingPanel } from '@/app/dashboard/_components/status';
+import { CoopPanel } from '@/app/dashboard/_components/coop-panel';
 import { TrustedPanel } from '@/app/dashboard/_components/trusted-panel';
 import { rotateOverlayTokenAction } from '@/app/dashboard/actions';
 import { SubmitButton } from '@/app/dashboard/_components/client-bits';
@@ -11,8 +12,10 @@ import { SupportCard } from '@/app/_components/support';
 import { appUrl, env } from '@/env';
 import { requireChannel } from '@/lib/auth';
 import { ALL_COMMANDS } from '@/lib/bot/commands';
+import { findChannelById } from '@/lib/db/channels';
 import { listBlocklist, readStats } from '@/lib/db/misc';
 import { countPlaylistTracks } from '@/lib/db/playlist';
+import { findCoopSession } from '@/lib/db/coop';
 import { listTrustedUsers } from '@/lib/db/trust';
 import type { ChannelRow } from '@/lib/db/types';
 import { findPlaying, listPending, listRecentlyPlayed, readNowPlaying } from '@/lib/db/queue';
@@ -78,6 +81,7 @@ export default async function DashboardPage({
     rewards,
     playlistTracks,
     trustedUsers,
+    coopSession,
   ] = await Promise.all([
     readNowPlaying(channel.id),
     listPending(channel.id, 50),
@@ -88,7 +92,12 @@ export default async function DashboardPage({
     loadRewards(channel),
     settings.playlist_id ? countPlaylistTracks(settings.playlist_id) : Promise.resolve(0),
     listTrustedUsers(channel.id),
+    findCoopSession(channel.id),
   ]);
+
+  // Der Partnerkanal wird nur nachgeladen, wenn es ueberhaupt eine Sitzung
+  // gibt - ohne Kopplung kostet das gar nichts.
+  const coopPartner = coopSession ? await findChannelById(coopSession.partnerChannelId) : null;
 
   const remainingMs =
     snapshot?.is_playing && snapshot.duration_ms
@@ -154,6 +163,7 @@ export default async function DashboardPage({
           />
           <BlocklistPanel entries={blocklist} />
           <TrustedPanel users={trustedUsers} prefix={settings.command_prefix} />
+          <CoopPanel session={coopSession} partner={coopPartner} />
         </div>
       </div>
 

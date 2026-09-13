@@ -70,6 +70,14 @@ const de = {
   'perm.mod_only': '@{user}, {prefix}{command} können nur Moderatoren. 🔒',
   'perm.real_mod_only': '@{user}, {prefix}{command} dürfen nur echte Twitch-Moderatoren – Vertraute nicht. 🔒',
 
+  // Koop: gemeinsame Song-Requests zweier Streamer.
+  'coop.also_sent': '(auch bei @{partner} 🤝)',
+  'coop.status_active': '🤝 Gemeinsame Requests mit @{partner} laufen – Wünsche landen in beiden Streams.',
+  'coop.status_off': 'Gemeinsame Requests sind aus.',
+  'coop.status_pending': '🤝 Einladung an/von @{partner} steht noch aus – beide müssen im Dashboard zustimmen.',
+  'coop.ended': '🤝 Gemeinsame Requests mit @{partner} beendet – für beide.',
+  'coop.ended_none': 'Es läuft gerade keine gemeinsame Sitzung.',
+
   'clear.done': '🧹 {count} Song(s) aus der Queue entfernt.',
   'toggle.on': '✅ Song-Requests sind jetzt AN.',
   'toggle.off': '🚫 Song-Requests sind jetzt AUS.',
@@ -174,6 +182,13 @@ const en: Record<MessageKey, string> = {
 
   'perm.mod_only': '@{user}, {prefix}{command} is moderators only. 🔒',
   'perm.real_mod_only': '@{user}, {prefix}{command} is limited to real Twitch moderators – trusted users excluded. 🔒',
+
+  'coop.also_sent': '(also sent to @{partner} 🤝)',
+  'coop.status_active': '🤝 Shared requests with @{partner} are live – songs land in both streams.',
+  'coop.status_off': 'Shared requests are off.',
+  'coop.status_pending': '🤝 Invitation with @{partner} is still pending – both have to agree in the dashboard.',
+  'coop.ended': '🤝 Shared requests with @{partner} ended – for both.',
+  'coop.ended_none': 'No shared session is running.',
 
   'clear.done': '🧹 Removed {count} song(s) from the queue.',
   'toggle.on': '✅ Song requests are now ON.',

@@ -672,3 +672,168 @@ describe('Queue-Haertung', () => {
     expect(result.rows).toHaveLength(0);
   });
 });
+
+/**
+ * Gemeinsame Song-Requests (Koop).
+ *
+ * Die drei Zusagen an den Nutzer sind hier Eigenschaften der Datenbank und
+ * nicht der Oberflaeche: standardmaessig aus, nur mit beidseitiger Zustimmung,
+ * und Abschalten wirkt sofort fuer beide.
+ */
+describe('Koop-Sitzungen', () => {
+  let a: string;
+  let b: string;
+  let c: string;
+
+  async function channel(login: string): Promise<string> {
+    const row = await db.query<{ id: string }>(
+      `insert into channels (twitch_user_id, twitch_login, twitch_display_name, overlay_token)
+       values ($1, $2, $2, $3) returning id`,
+      [`id_${login}`, login, `tok_${login}`],
+    );
+    const id = row.rows[0]!.id;
+    await db.query('insert into channel_settings (channel_id) values ($1)', [id]);
+    return id;
+  }
+
+  beforeAll(async () => {
+    a = await channel('koop_a');
+    b = await channel('koop_b');
+    c = await channel('koop_c');
+  });
+
+  async function reset(): Promise<void> {
+    await db.query('delete from coop_sessions');
+  }
+
+  const partnerOf = async (channelId: string) =>
+    (await db.query<{ sp_coop_partner: string | null }>('select sp_coop_partner($1)', [channelId]))
+      .rows[0]!.sp_coop_partner;
+
+  it('ist ohne Einladung aus', async () => {
+    await reset();
+    expect(await partnerOf(a)).toBeNull();
+    expect(await partnerOf(b)).toBeNull();
+  });
+
+  it('spiegelt noch nicht, solange nur einer zugestimmt hat', async () => {
+    // Der Kern der Zusage "beide muessen zustimmen": eine Einladung allein
+    // darf noch nichts bewirken.
+    await reset();
+    await db.query('select * from sp_coop_invite($1,$2)', [a, b]);
+
+    expect(await partnerOf(a)).toBeNull();
+    expect(await partnerOf(b)).toBeNull();
+  });
+
+  it('laeuft, sobald die Gegenseite zustimmt', async () => {
+    await reset();
+    await db.query('select * from sp_coop_invite($1,$2)', [a, b]);
+    await db.query('select * from sp_coop_respond($1,$2)', [b, true]);
+
+    expect(await partnerOf(a)).toBe(b);
+    expect(await partnerOf(b)).toBe(a);
+  });
+
+  it('legt das Paar unabhaengig von der Richtung gleich ab', async () => {
+    // Ohne sortierte Ablage waeren A-B und B-A zwei verschiedene Paare und
+    // die Eindeutigkeit waere nicht erzwingbar.
+    await reset();
+    await db.query('select * from sp_coop_invite($1,$2)', [b, a]);
+
+    const rows = await db.query<{ channel_low: string; channel_high: string }>(
+      'select channel_low, channel_high from coop_sessions',
+    );
+    expect(rows.rows).toHaveLength(1);
+    expect(rows.rows[0]!.channel_low < rows.rows[0]!.channel_high).toBe(true);
+  });
+
+  it('beendet fuer BEIDE, wenn einer abschaltet', async () => {
+    await reset();
+    await db.query('select * from sp_coop_invite($1,$2)', [a, b]);
+    await db.query('select * from sp_coop_respond($1,$2)', [b, true]);
+
+    await db.query('select sp_coop_end($1)', [b]);
+
+    expect(await partnerOf(a)).toBeNull();
+    expect(await partnerOf(b)).toBeNull();
+  });
+
+  it('behandelt Ablehnen wie Beenden', async () => {
+    await reset();
+    await db.query('select * from sp_coop_invite($1,$2)', [a, b]);
+    await db.query('select * from sp_coop_respond($1,$2)', [b, false]);
+
+    const row = await db.query<{ status: string }>('select status from coop_sessions');
+    expect(row.rows[0]!.status).toBe('ended');
+    expect(await partnerOf(a)).toBeNull();
+  });
+
+  it('laesst keine zweite Kopplung zu, solange eine laeuft', async () => {
+    await reset();
+    await db.query('select * from sp_coop_invite($1,$2)', [a, b]);
+    await db.query('select * from sp_coop_respond($1,$2)', [b, true]);
+
+    const second = await db.query('select * from sp_coop_invite($1,$2)', [a, c]);
+    expect(second.rows).toHaveLength(0);
+    expect(await partnerOf(a)).toBe(b);
+  });
+
+  it('erlaubt eine neue Kopplung nach dem Beenden', async () => {
+    await reset();
+    await db.query('select * from sp_coop_invite($1,$2)', [a, b]);
+    await db.query('select * from sp_coop_respond($1,$2)', [b, true]);
+    await db.query('select sp_coop_end($1)', [a]);
+
+    await db.query('select * from sp_coop_invite($1,$2)', [a, c]);
+    await db.query('select * from sp_coop_respond($1,$2)', [c, true]);
+
+    expect(await partnerOf(a)).toBe(c);
+  });
+
+  it('haelt pro Paar genau eine Zeile, auch nach mehreren Runden', async () => {
+    await reset();
+    for (let round = 0; round < 3; round += 1) {
+      await db.query('select * from sp_coop_invite($1,$2)', [a, b]);
+      await db.query('select * from sp_coop_respond($1,$2)', [b, true]);
+      await db.query('select sp_coop_end($1)', [a]);
+    }
+
+    const rows = await db.query('select id from coop_sessions');
+    expect(rows.rows).toHaveLength(1);
+  });
+
+  it('koppelt keinen Kanal mit sich selbst', async () => {
+    await reset();
+    const result = await db.query('select * from sp_coop_invite($1,$1)', [a]);
+    expect(result.rows).toHaveLength(0);
+    expect(await partnerOf(a)).toBeNull();
+  });
+
+  it('hoert nach zwoelf Stunden von selbst auf zu spiegeln', async () => {
+    // Notbremse gegen eine Kopplung, die unbemerkt weiterlaeuft, weil das
+    // Streamende verlorenging.
+    await reset();
+    await db.query('select * from sp_coop_invite($1,$2)', [a, b]);
+    await db.query('select * from sp_coop_respond($1,$2)', [b, true]);
+    expect(await partnerOf(a)).toBe(b);
+
+    await db.query("update coop_sessions set activated_at = now() - interval '13 hours'");
+    expect(await partnerOf(a)).toBeNull();
+
+    await db.query('select sp_cleanup()');
+    const row = await db.query<{ status: string }>('select status from coop_sessions');
+    expect(row.rows[0]!.status).toBe('ended');
+  });
+
+  it('verschwindet mit dem Kanal', async () => {
+    await reset();
+    const temp = await channel('koop_temp');
+    await db.query('select * from sp_coop_invite($1,$2)', [a, temp]);
+
+    await db.query('delete from channels where id = $1', [temp]);
+
+    const rows = await db.query('select id from coop_sessions');
+    expect(rows.rows).toHaveLength(0);
+  });
+});

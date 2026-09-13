@@ -95,6 +95,8 @@ export type QueueItemRow = {
   finished_at: string | null;
   removed_at: string | null;
   removed_reason: string | null;
+  /** Kanal, aus dem ein gespiegelter Koop-Wunsch stammt. */
+  origin_channel_id: string | null;
 };
 
 export type NowPlayingRow = {

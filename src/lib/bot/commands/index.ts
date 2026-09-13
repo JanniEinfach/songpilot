@@ -11,6 +11,7 @@ import {
   srToggleCommand,
   unblockCommand,
 } from '@/lib/bot/commands/admin';
+import { coopOffCommand, coopStatusCommand } from '@/lib/bot/commands/coop';
 import {
   pauseCommand,
   playCommand,
@@ -65,6 +66,8 @@ export const ALL_COMMANDS: readonly CommandSpec[] = [
   trustCommand,
   untrustCommand,
   trustedListCommand,
+  coopStatusCommand,
+  coopOffCommand,
   helpCommand,
 ];
 
