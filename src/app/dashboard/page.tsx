@@ -17,7 +17,7 @@ import { listBlocklist, readStats } from '@/lib/db/misc';
 import { countPlaylistTracks } from '@/lib/db/playlist';
 import { findCoopSession } from '@/lib/db/coop';
 import { listTrustedUsers } from '@/lib/db/trust';
-import type { ChannelRow } from '@/lib/db/types';
+import type { ChannelRow, StatsPayload } from '@/lib/db/types';
 import { findPlaying, listPending, listRecentlyPlayed, readNowPlaying } from '@/lib/db/queue';
 import { syncChannel } from '@/lib/player/sync';
 import { spotifyRedirectUri } from '@/lib/spotify/oauth';
@@ -45,6 +45,36 @@ async function loadRewards(channel: ChannelRow): Promise<CustomReward[]> {
   } catch (error) {
     log.debug('dashboard.rewards.failed', { channelId: channel.id, error: errorMessage(error) });
     return [];
+  }
+}
+
+/** Ersatzwert, falls die Auswertung nicht geladen werden kann. */
+const EMPTY_STATS: StatsPayload = {
+  top_requesters: [],
+  top_tracks: [],
+  totals: { requests: 0, played: 0, skipped: 0, removed: 0, minutes: 0, unique_requesters: 0 },
+};
+
+/**
+ * Laedt eine Nebensaechlichkeit und faellt bei einem Fehler auf einen
+ * Ersatzwert zurueck.
+ *
+ * Anlass: Kurz nach dem Ausrollen der Koop-Funktion zeigte das Dashboard nur
+ * noch "Application error". Ursache war eine einzige fehlgeschlagene Abfrage
+ * auf eine frisch angelegte Tabelle, die PostgREST noch nicht im Schema-Cache
+ * hatte. In einem Promise.all reisst ein abgelehntes Versprechen alle anderen
+ * mit - und damit die ganze Seite.
+ *
+ * Eine Seitenkarte darf niemals die ganze Seite mitnehmen. Der Kern (was
+ * laeuft gerade, was steht in der Queue) bleibt bewusst ungeschuetzt: fehlt
+ * der, waere eine halb gerenderte Seite irrefuehrender als ein klarer Fehler.
+ */
+async function optional<T>(label: string, load: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await load();
+  } catch (error) {
+    log.warn('dashboard.panel.failed', { panel: label, error: errorMessage(error) });
+    return fallback;
   }
 }
 
@@ -86,18 +116,20 @@ export default async function DashboardPage({
     readNowPlaying(channel.id),
     listPending(channel.id, 50),
     findPlaying(channel.id),
-    listBlocklist(channel.id),
-    readStats(channel.id, 30),
-    listRecentlyPlayed(channel.id, 6),
+    optional('blocklist', () => listBlocklist(channel.id), []),
+    optional('stats', () => readStats(channel.id, 30), EMPTY_STATS),
+    optional('history', () => listRecentlyPlayed(channel.id, 6), []),
     loadRewards(channel),
-    settings.playlist_id ? countPlaylistTracks(settings.playlist_id) : Promise.resolve(0),
-    listTrustedUsers(channel.id),
-    findCoopSession(channel.id),
+    optional('playlist', () => (settings.playlist_id ? countPlaylistTracks(settings.playlist_id) : Promise.resolve(0)), 0),
+    optional('trusted', () => listTrustedUsers(channel.id), []),
+    optional('coop', () => findCoopSession(channel.id), null),
   ]);
 
   // Der Partnerkanal wird nur nachgeladen, wenn es ueberhaupt eine Sitzung
   // gibt - ohne Kopplung kostet das gar nichts.
-  const coopPartner = coopSession ? await findChannelById(coopSession.partnerChannelId) : null;
+  const coopPartner = coopSession
+    ? await optional('coop-partner', () => findChannelById(coopSession.partnerChannelId), null)
+    : null;
 
   const remainingMs =
     snapshot?.is_playing && snapshot.duration_ms

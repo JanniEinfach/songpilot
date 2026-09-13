@@ -52,17 +52,26 @@ function view(session: CoopSessionRow, channelId: string): CoopView {
   };
 }
 
-/** Offene oder laufende Sitzung dieses Kanals, falls es eine gibt. */
+/**
+ * Offene oder laufende Sitzung dieses Kanals, falls es eine gibt.
+ *
+ * Bewusst `limit(1)` statt `maybeSingle()`: letzteres wirft, sobald mehr als
+ * eine Zeile zurueckkommt. Dass das nicht passieren kann, sichert zwar
+ * sp_coop_invite ab - aber eine Nebenkarte im Dashboard soll nicht an einer
+ * Annahme haengen, die irgendwann jemand anders aufweicht.
+ */
 export async function findCoopSession(channelId: string): Promise<CoopView | null> {
   const result = await db()
     .from('coop_sessions')
     .select('*')
     .neq('status', 'ended')
     .or(`channel_low.eq.${channelId},channel_high.eq.${channelId}`)
-    .maybeSingle<CoopSessionRow>();
+    .limit(1);
 
   if (result.error) throw new Error(`DB-Fehler (findCoopSession): ${result.error.message}`);
-  return result.data ? view(result.data, channelId) : null;
+
+  const row = (result.data ?? [])[0] as CoopSessionRow | undefined;
+  return row ? view(row, channelId) : null;
 }
 
 /**
