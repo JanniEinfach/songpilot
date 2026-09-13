@@ -16,7 +16,11 @@ fertigen Texte für die Ankündigung.
 Alle vier auf einmal – Werte anpassen:
 
 ```bash
-npm run env:public --   SUPPORT_URL=https://revolut.me/DEIN-NAME   LEGAL_NAME="Vorname Nachname"   LEGAL_ADDRESS="Musterweg 1|12345 Musterstadt|Deutschland"   LEGAL_EMAIL=du@example.com
+npm run env:public -- \
+  SUPPORT_URL=https://revolut.me/DEIN-NAME \
+  LEGAL_NAME="Vorname Nachname" \
+  LEGAL_ADDRESS="Musterweg 1|12345 Musterstadt|Deutschland" \
+  LEGAL_EMAIL=du@example.com
 ```
 
 Danach einmal neu deployen, sonst greifen die Werte nicht:
