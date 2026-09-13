@@ -138,17 +138,18 @@ export function NowPlayingPanel({
 
 export function ConnectionPanel({
   channel,
-  settings,
   spotifyStatus,
   hasPlatformApp,
   hasBotAccount,
+  botName,
   redirectUri,
 }: {
   channel: ChannelRow;
-  settings: SettingsRow;
   spotifyStatus: string | null;
   hasPlatformApp: boolean;
   hasBotAccount: boolean;
+  /** Anzeigename des Bot-Accounts der Instanz, falls verbunden. */
+  botName: string | null;
   /** Absolut, nicht relativ: der Wert wird 1:1 bei Spotify eingetragen. */
   redirectUri: string;
 }) {
@@ -199,11 +200,22 @@ export function ConnectionPanel({
           </li>
           <li style={{ display: 'flex', justifyContent: 'space-between', gap: '0.6rem' }}>
             <span style={{ fontSize: 'var(--step--1)' }}>Antworten als</span>
-            <span className="badge">
-              {settings.sender_identity === 'bot' && hasBotAccount ? 'Bot-Account' : channel.twitch_login}
+            <span className={`badge ${hasBotAccount ? '' : 'badge--bad'}`}>
+              <span className="dot" />
+              {hasBotAccount ? (botName ?? 'Bot-Account') : 'kein Bot'}
             </span>
           </li>
         </ul>
+
+        {!hasBotAccount && (
+          <p
+            className="badge badge--bad"
+            style={{ textTransform: 'none', letterSpacing: 0, display: 'block', padding: '0.6rem 0.8rem' }}
+          >
+            Es ist kein Bot-Account verbunden – SongPilot antwortet deshalb nicht im Chat.
+            Wünsche werden weiter angenommen und im Overlay angezeigt.
+          </p>
+        )}
 
         {channel.eventsub_error && (
           <p className="badge badge--bad" style={{ textTransform: 'none', letterSpacing: 0 }}>

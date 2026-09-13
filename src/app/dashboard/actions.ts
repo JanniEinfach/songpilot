@@ -171,7 +171,6 @@ const settingsSchema = z.object({
   push_lead_seconds: z.number().int().min(5).max(120),
   allow_volume_command: z.boolean(),
   reply_mode: z.enum(['chat', 'silent']),
-  sender_identity: z.enum(['broadcaster', 'bot']),
   channel_points_enabled: z.boolean(),
   channel_points_reward_id: z.string().max(64).nullable(),
 });
@@ -204,7 +203,6 @@ export async function saveSettingsAction(form: FormData): Promise<void> {
     push_lead_seconds: int(form, 'push_lead_seconds', settings.push_lead_seconds),
     allow_volume_command: checkbox(form, 'allow_volume_command'),
     reply_mode: text(form, 'reply_mode') || settings.reply_mode,
-    sender_identity: text(form, 'sender_identity') || settings.sender_identity,
     channel_points_enabled: checkbox(form, 'channel_points_enabled'),
     channel_points_reward_id: text(form, 'channel_points_reward_id') || null,
   };

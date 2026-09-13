@@ -155,10 +155,10 @@ export default async function DashboardPage({
         <NowPlayingPanel snapshot={snapshot} playingItem={playingItem} settings={settings} />
         <ConnectionPanel
           channel={channel}
-          settings={settings}
           spotifyStatus={spotifyStatus}
           hasPlatformApp={Boolean(env.spotifyClientId && env.spotifyClientSecret)}
           hasBotAccount={hasBotAccount}
+          botName={botAccount?.display_name ?? botAccount?.twitch_login ?? null}
           redirectUri={spotifyRedirectUri()}
         />
       </div>
@@ -190,8 +190,6 @@ export default async function DashboardPage({
       <SettingsForm
         settings={settings}
         rewards={rewards}
-        hasBotAccount={hasBotAccount}
-        botName={botAccount?.display_name ?? botAccount?.twitch_login ?? null}
       />
 
       <div className="dash-grid">

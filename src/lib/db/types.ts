@@ -64,7 +64,6 @@ export type SettingsRow = {
   playlist_per_stream: boolean;
   allow_volume_command: boolean;
   reply_mode: 'chat' | 'silent';
-  sender_identity: 'broadcaster' | 'bot';
   channel_points_enabled: boolean;
   channel_points_reward_id: string | null;
   overlay_theme: Record<string, unknown>;

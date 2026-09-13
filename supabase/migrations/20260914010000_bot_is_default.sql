@@ -6,24 +6,33 @@
 -- Ein Bot, der unter deinem eigenen Namen schreibt, sieht im Chat so aus, als
 -- wuerdest du selbst dauernd Songtitel posten.
 --
--- Also dreht sich die Voreinstellung um. Unter eigenem Namen zu antworten
--- bleibt moeglich, ist aber ab jetzt die bewusste Ausnahme.
+-- HINWEIS: Diese Migration ist inzwischen ueberholt. Die naechste
+-- (20260914020000_bot_only.sql) entfernt die Spalte ganz, weil der Bot nicht
+-- nur die Voreinstellung, sondern der einzige Absender sein soll.
 --
--- Gefahrlos, weil replyInChat ohnehin auf den Streamer zurueckfaellt, wenn
--- kein Bot verbunden ist oder dessen Nachricht scheitert. Ist noch kein Bot
--- da, aendert diese Migration also nichts am sichtbaren Verhalten.
+-- Sie bleibt trotzdem stehen und ist deshalb gegen eine fehlende Spalte
+-- abgesichert: Der Migrationslaeufer wendet eine Datei erneut an, sobald sich
+-- ihr Inhalt aendert. Ohne diese Pruefung wuerde jede kuenftige Aenderung an
+-- dieser Datei den gesamten Lauf sprengen - der Integrationstest gegen echtes
+-- Postgres hat genau das aufgedeckt.
 -- =============================================================================
 
-alter table public.channel_settings
-  alter column sender_identity set default 'bot';
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'channel_settings'
+      and column_name = 'sender_identity'
+  ) then
+    alter table public.channel_settings
+      alter column sender_identity set default 'bot';
 
--- Bestehende Kanaele mitnehmen.
---
--- Bewusst ohne Ausnahme: Zu diesem Zeitpunkt konnte niemand 'broadcaster'
--- absichtlich gewaehlt haben - es war schlicht der einzige Wert, den es als
--- Voreinstellung gab. Eine "wer hat es bewusst gesetzt"-Unterscheidung gibt
--- die Datenlage nicht her, und wer seinen Namen zurueck will, stellt es in
--- den Einstellungen um.
-update public.channel_settings
-set sender_identity = 'bot'
-where sender_identity = 'broadcaster';
+    -- Bestehende Kanaele mitnehmen. Bewusst ohne Ausnahme: Zu diesem
+    -- Zeitpunkt konnte niemand 'broadcaster' absichtlich gewaehlt haben, es
+    -- war schlicht der einzige Wert, den es als Voreinstellung gab.
+    update public.channel_settings
+    set sender_identity = 'bot'
+    where sender_identity = 'broadcaster';
+  end if;
+end $$;

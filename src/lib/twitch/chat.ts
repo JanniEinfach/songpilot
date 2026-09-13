@@ -2,21 +2,23 @@ import 'server-only';
 
 import type { ChannelRow, SettingsRow } from '@/lib/db/types';
 import { sendChatMessage } from '@/lib/twitch/helix';
-import { getBotIdentity, getChannelTwitchToken } from '@/lib/twitch/tokens';
+import { getBotIdentity } from '@/lib/twitch/tokens';
 import { log } from '@/lib/util/log';
 
 /**
- * Antwortet im Chat des Kanals.
+ * Antwortet im Chat des Kanals - ausschliesslich unter dem Bot-Account.
  *
- * Zwei Identitaeten moeglich:
- *  - 'bot' (Standard): der Bot-Account der Instanz. Braucht `channel:bot` vom
- *    Streamer, was beim Login ohnehin mit abgefragt wird.
- *  - 'broadcaster': die Nachricht kommt vom Streamer selbst. Sieht im Chat so
- *    aus, als wuerde er dauernd Songtitel posten - deshalb die Ausnahme.
+ * Es gibt bewusst KEINEN Rueckfall auf den Account des Streamers. Ein
+ * Song-Request-Bot, der unter dessen Namen schreibt, sieht im Chat so aus, als
+ * wuerde der Streamer selbst dauernd Songtitel posten. Als stiller Rueckfall
+ * waere das sogar noch schlechter: Genau dann faellt es niemandem auf.
  *
- * Der Rueckfall vom Bot auf den Streamer ist Absicht und kein Notbehelf: Ohne
- * ihn wuerde eine Instanz ohne verbundenen Bot gar nicht mehr antworten,
- * sobald 'bot' die Voreinstellung ist.
+ * Der Bot braucht dafuer nichts weiter zu tun - kein Beitreten, kein Einladen.
+ * Twitch laesst ihn in jedem Kanal schreiben, der beim Login `channel:bot`
+ * erteilt hat, und das fragt SongPilot ohnehin immer mit ab.
+ *
+ * Ist kein Bot verbunden, bleibt der Chat still. Das ist die sichtbare Folge
+ * einer fehlenden Einrichtung und keine Panne - das Dashboard sagt es deutlich.
  *
  * Fehler werden geloggt, aber nicht weitergeworfen: eine nicht zustellbare
  * Chat-Antwort darf niemals einen Song-Request kippen.
@@ -30,40 +32,29 @@ export async function replyInChat(
   if (settings.reply_mode === 'silent') return false;
   if (message.trim().length === 0) return false;
 
-  if (settings.sender_identity === 'bot') {
-    const bot = await getBotIdentity();
-    if (bot.ok) {
-      const sent = await sendChatMessage({
-        token: bot.value.token,
-        broadcasterId: channel.twitch_user_id,
-        senderId: bot.value.userId,
-        message,
-        replyToMessageId: replyToMessageId ?? null,
-      });
-      if (sent.ok) return true;
-      log.warn('chat.bot.send.failed', { channelId: channel.id, error: sent.error });
-      // Absichtlicher Fallback auf den Broadcaster-Account.
-    } else {
-      log.warn('chat.bot.unavailable', { channelId: channel.id, error: bot.error });
-    }
-  }
-
-  const tokenResult = await getChannelTwitchToken(channel);
-  if (!tokenResult.ok) {
-    log.warn('chat.token.missing', { channelId: channel.id, error: tokenResult.error });
+  const bot = await getBotIdentity();
+  if (!bot.ok) {
+    log.warn('chat.bot.unavailable', { channelId: channel.id, error: bot.error });
     return false;
   }
 
   const sent = await sendChatMessage({
-    token: tokenResult.value,
+    token: bot.value.token,
     broadcasterId: channel.twitch_user_id,
-    senderId: channel.twitch_user_id,
+    senderId: bot.value.userId,
     message,
     replyToMessageId: replyToMessageId ?? null,
   });
 
   if (!sent.ok) {
-    log.warn('chat.send.failed', { channelId: channel.id, error: sent.error });
+    // Haeufigste Ursachen: der Kanal hat `channel:bot` nicht erteilt (dann hilft
+    // eine neue Anmeldung), oder der Chat laesst gerade nur Follower bzw.
+    // Abonnenten schreiben (dann hilft, den Bot zum Moderator zu machen).
+    log.warn('chat.send.failed', {
+      channelId: channel.id,
+      bot: bot.value.userId,
+      error: sent.error,
+    });
     return false;
   }
 
