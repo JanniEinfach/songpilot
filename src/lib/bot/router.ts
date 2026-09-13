@@ -4,6 +4,7 @@ import { findCommand } from '@/lib/bot/commands';
 import type { Chatter, CommandContext } from '@/lib/bot/context';
 import { normalizeLang, translator } from '@/lib/bot/messages';
 import { parseCommand } from '@/lib/bot/parse';
+import { shouldSendPermissionNotice } from '@/lib/bot/notice';
 import { hasModPowers, isRealModerator, type ChatterFlags } from '@/lib/bot/permissions';
 import { isTrustedUser } from '@/lib/db/trust';
 import type { ChannelRow, RequestSource, SettingsRow } from '@/lib/db/types';
@@ -65,14 +66,36 @@ export async function dispatchMessage(input: DispatchInput): Promise<DispatchOut
   const flags = await resolveTrust(channel.id, chatter);
   const effective: Chatter = { ...chatter, flags };
 
+  const tr = translator(normalizeLang(settings.language));
+
+  // Fehlende Rechte fuehren zu einer kurzen Antwort statt zu Schweigen.
+  //
+  // Vorher passierte hier gar nichts. Wer !skip tippte und keine Reaktion
+  // bekam, konnte nicht erkennen, ob der Bot ausgefallen ist oder ihm nur die
+  // Moderatorenrechte fehlen - genau daran ist einmal eine lange Fehlersuche
+  // gescheitert. Der Hinweis geht hoechstens einmal pro Minute und Zuschauer
+  // raus, damit aus einem Troll mit zwanzig !skip kein Spamwerkzeug wird.
+  const denied = (key: 'perm.mod_only' | 'perm.real_mod_only'): DispatchOutcome => {
+    if (!shouldSendPermissionNotice(channel.id, chatter.id)) {
+      return { handled: false };
+    }
+
+    return {
+      handled: false,
+      reply: tr(key, {
+        user: chatter.displayName || chatter.login,
+        prefix: settings.command_prefix,
+        command: parsed.name,
+      }),
+    };
+  };
+
   if (command.requiresRealMod && !isRealModerator(flags)) {
-    return { handled: false };
+    return await deliver(denied('perm.real_mod_only'));
   }
   if (command.modOnly && !hasModPowers(flags)) {
-    return { handled: false };
+    return await deliver(denied('perm.mod_only'));
   }
-
-  const tr = translator(normalizeLang(settings.language));
 
   const context: CommandContext = {
     channel,
@@ -102,4 +125,12 @@ export async function dispatchMessage(input: DispatchInput): Promise<DispatchOut
   }
 
   return { handled: true, command: parsed.name, reply };
+
+  /** Schickt die Antwort eines Ergebnisses in den Chat, falls es eine gibt. */
+  async function deliver(outcome: DispatchOutcome): Promise<DispatchOutcome> {
+    if (outcome.reply && outcome.reply.trim().length > 0) {
+      await replyInChat(channel, settings, outcome.reply, input.messageId);
+    }
+    return outcome;
+  }
 }

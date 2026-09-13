@@ -64,6 +64,12 @@ const de = {
   'skip.disabled': 'Vote-Skip ist deaktiviert.',
   'skip.own_only': 'Nur Mods können fremde Songs skippen.',
 
+  // Antwort auf einen erkannten Mod-Befehl ohne die noetigen Rechte.
+  // Frueher passierte hier gar nichts - von aussen nicht von einem
+  // kaputten Bot zu unterscheiden.
+  'perm.mod_only': '@{user}, {prefix}{command} können nur Moderatoren. 🔒',
+  'perm.real_mod_only': '@{user}, {prefix}{command} dürfen nur echte Twitch-Moderatoren – Vertraute nicht. 🔒',
+
   'clear.done': '🧹 {count} Song(s) aus der Queue entfernt.',
   'toggle.on': '✅ Song-Requests sind jetzt AN.',
   'toggle.off': '🚫 Song-Requests sind jetzt AUS.',
@@ -165,6 +171,9 @@ const en: Record<MessageKey, string> = {
   'skip.vote_done': '⏭ Enough votes – skipped "{title}"!',
   'skip.disabled': 'Vote skip is disabled.',
   'skip.own_only': 'Only mods can skip other peoples songs.',
+
+  'perm.mod_only': '@{user}, {prefix}{command} is moderators only. 🔒',
+  'perm.real_mod_only': '@{user}, {prefix}{command} is limited to real Twitch moderators – trusted users excluded. 🔒',
 
   'clear.done': '🧹 Removed {count} song(s) from the queue.',
   'toggle.on': '✅ Song requests are now ON.',
