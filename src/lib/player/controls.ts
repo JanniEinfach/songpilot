@@ -43,9 +43,32 @@ export async function skipCurrent(
     const pushed = await findPushed(channel.id);
     if (!pushed) {
       const pending = await listPending(channel.id, 1);
-      if (pending.length > 0) await pushNext(channel);
+      if (pending.length > 0) {
+        const outcome = await pushNext(channel);
+
+        // Ohne Geraet oder ohne Premium wuerde auch der Skip scheitern -
+        // dann lieber gleich die richtige Meldung zeigen.
+        if (outcome.reason === 'no_device') return { ok: false, title, error: 'no_device' };
+        if (outcome.reason === 'premium') return { ok: false, title, error: 'premium' };
+
+        // Bei allem anderen wird trotzdem uebersprungen: wer auf Skip drueckt,
+        // will vor allem, dass der laufende Song aufhoert. Spotify spielt dann
+        // allerdings mit seinem eigenen Kontext weiter - das gehoert ins Log.
+        if (outcome.reason !== 'none') {
+          log.warn('controls.skip.push_failed', {
+            channelId: channel.id,
+            reason: outcome.reason,
+            message: outcome.message,
+          });
+        }
+      }
     }
   }
+
+  // Den laufenden Eintrag VOR dem Skip merken. Wird er erst danach gesucht,
+  // kann ein paralleler Sync bereits den Folgesong als 'playing' eingetragen
+  // haben - und der wuerde dann faelschlich als uebersprungen gelten.
+  const wasPlaying = await findPlaying(channel.id);
 
   const result = await skipToNext(channel);
   if (!result.ok) {
@@ -55,9 +78,8 @@ export async function skipCurrent(
     return { ok: false, title, error: 'failed', message: result.error.message };
   }
 
-  const playing = await findPlaying(channel.id);
-  if (playing) {
-    await setStatus(playing.id, 'skipped', 'skip');
+  if (wasPlaying) {
+    await setStatus(wasPlaying.id, 'skipped', 'skip');
   }
 
   // Snapshot bewusst invalidieren, damit das Overlay sofort nachzieht.

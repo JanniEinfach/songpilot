@@ -31,7 +31,17 @@ type Envelope = {
   challenge?: string;
 };
 
-const NO_CONTENT = new Response(null, { status: 204 });
+/**
+ * Bewusst eine Funktion statt einer Konstanten.
+ *
+ * Ein einmal erzeugtes `Response`-Objekt ist verbrauchbarer, veraenderlicher
+ * Zustand. Auf Modulebene wuerde dieselbe Instanz von allen Anfragen derselben
+ * Lambda-Instanz geteilt - Header, die die Laufzeitumgebung daran setzt, wuerden
+ * sich ueber Anfragen hinweg ansammeln. Ein neues Objekt kostet nichts.
+ */
+function noContent(): Response {
+  return new Response(null, { status: 204 });
+}
 
 /**
  * Twitch-EventSub-Webhook.
@@ -114,11 +124,11 @@ export async function POST(request: NextRequest) {
         log.error('eventsub.revocation.failed', { error: errorMessage(error) });
       }
     });
-    return NO_CONTENT;
+    return noContent();
   }
 
   if (messageType !== 'notification' || !envelope.event) {
-    return NO_CONTENT;
+    return noContent();
   }
 
   const subscriptionType = request.headers.get(HEADER_SUBSCRIPTION_TYPE) ?? envelope.subscription.type;
@@ -126,7 +136,7 @@ export async function POST(request: NextRequest) {
   // --- Billiger Vorfilter fuer Chat --------------------------------------
   if (subscriptionType === EVENTSUB_TYPES.chatMessage) {
     const text = (envelope.event.message as { text?: string } | undefined)?.text ?? '';
-    if (!looksLikeCommand(text)) return NO_CONTENT;
+    if (!looksLikeCommand(text)) return noContent();
   }
 
   const messageId = request.headers.get(HEADER_MESSAGE_ID);
@@ -134,6 +144,16 @@ export async function POST(request: NextRequest) {
   after(async () => {
     try {
       // Idempotenz: Twitch wiederholt Nachrichten bei Timeouts.
+      //
+      // Bewusste Grenze: Wir antworten Twitch mit 204, BEVOR gearbeitet wird -
+      // das verlangt Twitch (Antwort binnen Sekunden, sonst gilt die
+      // Zustellung als gescheitert). Bricht die Verarbeitung danach ab, ist
+      // das Ereignis verloren; Twitch sieht ja eine erfolgreiche Zustellung.
+      //
+      // Fuer Chat-Befehle ist das vertretbar: der Zuschauer tippt erneut.
+      // Eine Outbox mit Wiederholung waere die saubere Loesung, waere hier
+      // aber mehr Maschinerie als der Fehlerfall wert ist. Falls sich das
+      // aendert, ist genau diese Stelle der Ansatzpunkt.
       if (messageId) {
         const fresh = await claimEvent(messageId);
         if (!fresh) return;
@@ -163,7 +183,7 @@ export async function POST(request: NextRequest) {
     }
   });
 
-  return NO_CONTENT;
+  return noContent();
 }
 
 /** Kleiner Lebenszeichen-Endpunkt, hilft beim Debuggen der Callback-URL. */

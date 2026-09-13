@@ -28,6 +28,7 @@ export const EXPECTED_FUNCTIONS = [
   'sp_clear_queue',
   'sp_due_for_sync',
   'sp_enqueue',
+  'sp_promote',
   'sp_remove_last',
   'sp_reorder',
   'sp_set_status',

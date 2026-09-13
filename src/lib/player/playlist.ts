@@ -3,6 +3,7 @@ import 'server-only';
 import { updateSettings } from '@/lib/db/channels';
 import { claimPlaylistTrack, forgetPlaylist, releasePlaylistTrack } from '@/lib/db/playlist';
 import type { ChannelRow, SettingsRow } from '@/lib/db/types';
+import { canWriteToPlaylist, shouldRotatePlaylist } from '@/lib/player/playlist-access';
 import { addToPlaylist, createPlaylist, getPlaylist } from '@/lib/spotify/api';
 import { log } from '@/lib/util/log';
 import { err, ok, type Result } from '@/lib/util/result';
@@ -94,8 +95,18 @@ export async function linkStreamPlaylist(
   if (!found.ok) {
     return err(
       found.error.status === 404
-        ? 'Diese Playlist gibt es nicht oder sie gehört nicht zu deinem Konto.'
+        ? 'Diese Playlist gibt es nicht oder sie ist nicht öffentlich.'
         : found.error.message,
+    );
+  }
+
+  // Spotify gibt jede oeffentliche Playlist heraus - auch fremde. Ohne diese
+  // Pruefung liesse sich eine Redaktions-Playlist verknuepfen; das Verknuepfen
+  // meldete Erfolg, und danach scheiterte jeder Wunsch still mit 403.
+  if (!canWriteToPlaylist(found.value, channel.spotify_user_id)) {
+    return err(
+      'Diese Playlist gehört nicht zu deinem Spotify-Konto. Wähle eine eigene ' +
+        'oder lass SongPilot eine neue anlegen.',
     );
   }
 
@@ -162,13 +173,31 @@ export async function collectInPlaylist(
   const added = await addToPlaylist(channel, playlistId, track.uri);
   if (added.ok) return;
 
-  // Reservierung zuruecknehmen, sonst fehlt der Titel dauerhaft.
-  await releasePlaylistTrack(playlistId, track.id).catch(() => undefined);
+  // Reservierung zuruecknehmen, sonst fehlt der Titel dauerhaft: der naechste
+  // Versuch haelt ihn sonst fuer "schon gesammelt" und fragt Spotify nie wieder.
+  // Scheitert auch das, muss es im Log stehen - sonst ist der Titel fuer diese
+  // Playlist unbemerkt und dauerhaft verloren.
+  try {
+    await releasePlaylistTrack(playlistId, track.id);
+  } catch (error) {
+    log.warn('playlist.release.failed', {
+      channelId: channel.id,
+      playlistId,
+      trackId: track.id,
+      error: String(error),
+    });
+  }
 
-  // Playlist geloescht oder Rechte entzogen: Verknuepfung loesen, damit nicht
-  // bei jedem Wunsch erneut ins Leere geschrieben wird.
-  if (added.error.status === 404) {
-    log.warn('playlist.gone', { channelId: channel.id, playlistId });
+  // Playlist geloescht (404) oder Schreibrecht entzogen (403): Sammeln
+  // abschalten, statt bei jedem Wunsch erneut ins Leere zu schreiben.
+  // 403 gehoert ausdruecklich dazu - genau so aeussert sich eine Playlist,
+  // die dem Streamer gar nicht gehoert.
+  if (added.error.status === 404 || added.error.status === 403) {
+    log.warn('playlist.unwritable', {
+      channelId: channel.id,
+      playlistId,
+      status: added.error.status,
+    });
     await updateSettings(channel.id, { playlist_enabled: false });
     return;
   }
@@ -183,12 +212,26 @@ export async function collectInPlaylist(
 /**
  * Beim Streamstart eine frische Playlist anlegen - fuer Streamer, die pro
  * Sendung eine eigene wollen.
+ *
+ * Nur beim echten Uebergang offline -> live. Twitch wiederholt `stream.online`
+ * nach einem Verbindungsabriss; ohne diese Bedingung entstuende bei jedem
+ * Aussetzer eine weitere, fast leere Playlist.
  */
 export async function rotatePlaylistForStream(
   channel: ChannelRow,
   settings: SettingsRow,
+  /** War der Kanal vor diesem Ereignis schon live? */
+  wasLive = false,
 ): Promise<void> {
-  if (!settings.playlist_per_stream || !settings.playlist_enabled) return;
+  if (
+    !shouldRotatePlaylist({
+      wasLive,
+      perStream: settings.playlist_per_stream,
+      enabled: settings.playlist_enabled,
+    })
+  ) {
+    return;
+  }
 
   const created = await createStreamPlaylist(channel, settings, {
     name: defaultPlaylistName(channel, true),

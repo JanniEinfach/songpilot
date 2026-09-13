@@ -217,26 +217,20 @@ export async function listRecentlyPlayed(channelId: string, limit = 10): Promise
 }
 
 /** Setzt Prioritaet hoch, damit der Song als naechstes laeuft. */
-export async function promote(channelId: string, itemId: string): Promise<void> {
-  const max = await db()
-    .from(QUEUE_TABLE)
-    .select('priority')
-    .eq('channel_id', channelId)
-    .in('status', ['queued'])
-    .order('priority', { ascending: false })
-    .limit(1)
-    .maybeSingle<{ priority: number }>();
+/**
+ * Zieht einen Eintrag nach vorne.
+ *
+ * Lesen des Maximums und Schreiben der neuen Prioritaet passieren in der
+ * Datenbank unter der Kanalsperre. Vorher waren es zwei getrennte Aufrufe -
+ * zwei gleichzeitig vorziehende Moderatoren bekamen dadurch dieselbe
+ * Prioritaet, und einer der beiden Songs lief nicht als naechster.
+ */
+export async function promote(channelId: string, itemId: string): Promise<QueueItemRow | null> {
+  const result = await db().rpc('sp_promote', { p_channel: channelId, p_item: itemId });
+  if (result.error) throw new Error(`DB-Fehler (sp_promote): ${result.error.message}`);
 
-  const nextPriority = (max.data?.priority ?? 0) + 1;
-
-  const result = await db()
-    .from(QUEUE_TABLE)
-    .update({ priority: nextPriority })
-    .eq('channel_id', channelId)
-    .eq('id', itemId)
-    .eq('status', 'queued');
-
-  if (result.error) throw new Error(`DB-Fehler (promote): ${result.error.message}`);
+  const rows = (result.data ?? []) as QueueItemRow[];
+  return rows[0] ?? null;
 }
 
 export async function readNowPlaying(channelId: string): Promise<NowPlayingRow | null> {

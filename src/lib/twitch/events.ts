@@ -121,6 +121,19 @@ export async function handleRedemption(event: RedemptionEvent): Promise<void> {
 
   // Punkte zurueckgeben, wenn der Wunsch nicht angenommen wurde.
   const token = await getChannelTwitchToken(channel);
+
+  if (!token.ok) {
+    // Ohne Token bleibt die Einloesung bei Twitch offen stehen - der Zuschauer
+    // hat dann bezahlt, ohne Song und ohne Rueckerstattung. Das muss sichtbar
+    // sein, damit der Streamer es im Twitch-Dashboard von Hand aufloesen kann.
+    log.warn('events.redemption.unresolved', {
+      channelId: channel.id,
+      redemptionId: event.id,
+      accepted: outcome.accepted,
+      error: token.error,
+    });
+  }
+
   if (token.ok) {
     try {
       await resolveRedemption({
@@ -150,6 +163,10 @@ export async function handleStreamStatus(
   const channel = await findChannelByTwitchUserId(broadcasterUserId);
   if (!channel) return;
 
+  // Vor dem Schreiben festhalten: nur so laesst sich ein echter Streamstart
+  // von einem wiederholten stream.online nach kurzem Abriss unterscheiden.
+  const wasLive = channel.is_live;
+
   await updateChannel(channel.id, { is_live: live });
 
   if (!live) {
@@ -165,7 +182,7 @@ export async function handleStreamStatus(
     // Wer pro Sendung eine eigene Playlist moechte, bekommt sie hier.
     try {
       const settings = await getSettings(channel.id);
-      await rotatePlaylistForStream(channel, settings);
+      await rotatePlaylistForStream(channel, settings, wasLive);
     } catch (error) {
       log.warn('events.stream.playlist.failed', {
         channelId: channel.id,
@@ -173,7 +190,7 @@ export async function handleStreamStatus(
       });
     }
 
-    log.info('events.stream.online', { channelId: channel.id });
+    log.info('events.stream.online', { channelId: channel.id, wasLive });
   }
 }
 

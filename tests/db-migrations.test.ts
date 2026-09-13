@@ -526,3 +526,149 @@ describe('Kaskadierendes Loeschen', () => {
     expect(leftovers.rows[0]).toEqual({ queue: 0, settings: 0, votes: 0, blocks: 0 });
   });
 });
+
+/**
+ * Die drei Haertungen aus 20260913030000_queue_hardening.sql.
+ *
+ * Alle drei sind Nebenlaeufigkeits- bzw. Dauerbetriebsfehler, die man im
+ * Alltag nicht sieht - deshalb hier gegen echtes Postgres geprueft und nicht
+ * gegen eine Nachbildung.
+ */
+describe('Queue-Haertung', () => {
+  // Eigener Kanal: der Kaskaden-Test weiter oben loescht den gemeinsamen.
+  beforeAll(async () => {
+    const created = await db.query<{ id: string }>(
+      `insert into channels (twitch_user_id, twitch_login, twitch_display_name, overlay_token)
+       values ('4242', 'haertung', 'Haertung', 'tok_haertung') returning id`,
+    );
+    channelId = created.rows[0]!.id;
+    await db.query('insert into channel_settings (channel_id) values ($1)', [channelId]);
+  });
+
+  async function reset(): Promise<void> {
+    await db.query('delete from queue_items where channel_id = $1', [channelId]);
+  }
+
+  it('holt einen entfernten Eintrag nicht zurueck', async () => {
+    // Ehrlich gesagt: dieser Test kann die eigentliche Race Condition nicht
+    // nachstellen - dafuer braeuchte es zwei gleichzeitige Transaktionen, und
+    // PGlite hat nur eine Verbindung. Er sichert das beobachtbare Verhalten
+    // ab (geleert bleibt geleert). Das Wettrennen selbst verhindert die
+    // gemeinsame Kanalsperre, die zusaetzliche Statusbedingung im UPDATE ist
+    // der zweite Riegel.
+    await reset();
+    const added = await enqueue({ track: 'gone', name: 'Geloescht' });
+    expect(added.result).toBe('ok');
+
+    await db.query('select sp_clear_queue($1, $2)', [channelId, 'mod']);
+
+    const claimed = await db.query('select * from sp_claim_next($1)', [channelId]);
+    expect(claimed.rows).toHaveLength(0);
+
+    const after = await db.query<{ status: string }>(
+      'select status from queue_items where id = $1',
+      [added.item_id],
+    );
+    expect(after.rows[0]?.status).toBe('removed');
+  });
+
+  it('gibt eine verlorene Uebergabe nach einer Stunde frei', async () => {
+    // Ohne diesen Notausstieg blockiert ein einziger haengengebliebener
+    // 'pushed'-Eintrag den Kanal dauerhaft: sp_claim_next bricht ab, solange
+    // irgendetwas 'pushed' ist, und liefert nie wieder einen Song.
+    await reset();
+    const stuck = await enqueue({ track: 'stuck', name: 'Haengt' });
+    const next = await enqueue({ track: 'next', name: 'Danach', user: 'u2' });
+
+    await db.query('select * from sp_claim_next($1)', [channelId]);
+    await db.query(
+      `update queue_items set pushed_at = now() - interval '2 hours'
+       where id = $1 and status = 'pushed'`,
+      [stuck.item_id],
+    );
+
+    const claimed = await db.query<{ id: string; track_id: string }>(
+      'select * from sp_claim_next($1)',
+      [channelId],
+    );
+
+    expect(claimed.rows[0]?.track_id).toBe('next');
+    expect(claimed.rows[0]?.id).toBe(next.item_id);
+
+    const old = await db.query<{ status: string; removed_reason: string | null }>(
+      'select status, removed_reason from queue_items where id = $1',
+      [stuck.item_id],
+    );
+    expect(old.rows[0]?.status).toBe('skipped');
+    expect(old.rows[0]?.removed_reason).toBe('push_timeout');
+  });
+
+  it('laesst eine frische Uebergabe in Ruhe', async () => {
+    // Gegenprobe: der Notausstieg darf nicht bei jedem normalen Song greifen.
+    await reset();
+    await enqueue({ track: 'fresh', name: 'Frisch' });
+    await enqueue({ track: 'zweiter', name: 'Zweiter', user: 'u2' });
+
+    const first = await db.query('select * from sp_claim_next($1)', [channelId]);
+    expect(first.rows).toHaveLength(1);
+
+    const second = await db.query('select * from sp_claim_next($1)', [channelId]);
+    expect(second.rows).toHaveLength(0);
+  });
+
+  it('vergibt beim Vorziehen echte Einzelprioritaeten', async () => {
+    // Zwei Moderatoren, die gleichzeitig vorziehen, bekamen frueher dieselbe
+    // Prioritaet - dann entschied die alte Reihenfolge, und einer der beiden
+    // Songs lief nicht als naechster.
+    await reset();
+    const a = await enqueue({ track: 'a', name: 'A', user: 'u1' });
+    const b = await enqueue({ track: 'b', name: 'B', user: 'u2' });
+
+    const first = await db.query<{ priority: number }>('select * from sp_promote($1,$2)', [
+      channelId,
+      a.item_id,
+    ]);
+    const second = await db.query<{ priority: number }>('select * from sp_promote($1,$2)', [
+      channelId,
+      b.item_id,
+    ]);
+
+    expect(first.rows[0]!.priority).toBe(1);
+    expect(second.rows[0]!.priority).toBe(2);
+
+    const order = await db.query<{ track_id: string }>(
+      `select track_id from queue_items
+       where channel_id = $1 and status = 'queued'
+       order by priority desc, sort_order asc`,
+      [channelId],
+    );
+    expect(order.rows.map((row) => row.track_id)).toEqual(['b', 'a']);
+  });
+
+  it('zieht nichts vor, was einem anderen Kanal gehoert', async () => {
+    await reset();
+    const mine = await enqueue({ track: 'meins', name: 'Meins' });
+
+    const other = await db.query<{ id: string }>(
+      `insert into channels (twitch_user_id, twitch_login, twitch_display_name, overlay_token)
+       values ('99', 'fremd', 'Fremd', 'tok_fremd') returning id`,
+    );
+
+    const result = await db.query('select * from sp_promote($1,$2)', [
+      other.rows[0]!.id,
+      mine.item_id,
+    ]);
+    expect(result.rows).toHaveLength(0);
+
+    await db.query('delete from channels where id = $1', [other.rows[0]!.id]);
+  });
+
+  it('zieht keinen bereits uebergebenen Eintrag vor', async () => {
+    await reset();
+    const item = await enqueue({ track: 'schon', name: 'Schon unterwegs' });
+    await db.query('select * from sp_claim_next($1)', [channelId]);
+
+    const result = await db.query('select * from sp_promote($1,$2)', [channelId, item.item_id]);
+    expect(result.rows).toHaveLength(0);
+  });
+});

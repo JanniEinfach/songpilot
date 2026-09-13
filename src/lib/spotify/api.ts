@@ -272,6 +272,10 @@ export type SpotifyPlaylist = {
   public: boolean | null;
   external_urls?: { spotify?: string };
   tracks?: { total?: number };
+  /** Wem die Playlist gehoert - noetig, um Fremdverknuepfungen zu erkennen. */
+  owner?: { id?: string };
+  /** Bei kollaborativen Playlists darf auch schreiben, wer sie nicht besitzt. */
+  collaborative?: boolean;
 };
 
 /**
@@ -311,7 +315,7 @@ export async function getPlaylist(
   playlistId: string,
 ): Promise<Result<SpotifyPlaylist, HttpError>> {
   const response = await call<SpotifyPlaylist>(channel, `/playlists/${playlistId}`, {
-    query: { fields: 'id,name,public,external_urls,tracks(total)' },
+    query: { fields: 'id,name,public,collaborative,external_urls,owner(id),tracks(total)' },
   });
 
   if (!response.ok) return response;
