@@ -21,7 +21,15 @@
 import { setProductionEnv } from './lib/vercel-env.mjs';
 
 /** Nur diese Namen sind erlaubt - Tippfehler landen sonst still im Projekt. */
-const ALLOWED = new Set(['SUPPORT_URL', 'LEGAL_NAME', 'LEGAL_ADDRESS', 'LEGAL_EMAIL']);
+const ALLOWED = new Set([
+  'SUPPORT_URL',
+  'LEGAL_NAME',
+  'LEGAL_ADDRESS',
+  'LEGAL_EMAIL',
+  // Twitch-Login des Betreibers. Entscheidet, wer den Bot-Account der Instanz
+  // verbinden darf - also wer im Namen aller Kanaele schreiben lassen kann.
+  'OWNER_TWITCH_LOGIN',
+]);
 
 const pairs = process.argv.slice(2).map((arg) => {
   const index = arg.indexOf('=');
