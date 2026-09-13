@@ -9,6 +9,7 @@ import {
   updateChannel,
 } from '@/lib/db/channels';
 import type { ChannelRow } from '@/lib/db/types';
+import { readBotAccount, updateBotTokens } from '@/lib/db/bot-account';
 import { getAppAccessToken, isTwitchAuthGone, refreshTwitchToken } from '@/lib/twitch/oauth';
 import { requestJson } from '@/lib/util/http';
 import { log } from '@/lib/util/log';
@@ -104,17 +105,79 @@ type BotIdentity = { userId: string; login: string; token: string; expiresAt: nu
 
 let botCache: BotIdentity | null = null;
 
+/** Nur fuer Tests und nach dem Trennen des Accounts. */
+export function clearBotCache(): void {
+  botCache = null;
+}
+
 /**
- * Token + User-ID des Bot-Accounts aus BOT_TWITCH_REFRESH_TOKEN.
- * Wird nur benutzt, wenn der Streamer `sender_identity = 'bot'` waehlt.
+ * Token und User-ID des Bot-Accounts.
+ *
+ * Quelle ist die Datenbank; BOT_TWITCH_REFRESH_TOKEN bleibt als Rueckfallebene
+ * bestehen, damit bestehende Installationen nicht stehenbleiben.
+ *
+ * Der Modul-Cache haelt das Access-Token fuer die Lebensdauer der
+ * Lambda-Instanz. Er ist eine reine Ersparnis, kein Zustand, auf den sich
+ * etwas verlaesst - eine kalte Instanz holt es einfach neu.
  */
 export async function getBotIdentity(): Promise<Result<{ userId: string; token: string }, string>> {
   if (botCache && botCache.expiresAt > Date.now() + 60_000) {
     return ok({ userId: botCache.userId, token: botCache.token });
   }
 
+  const stored = await readBotAccount();
+
+  if (stored) {
+    // Gespeichertes Access-Token weiterverwenden, solange es gilt. Spart bei
+    // jeder kalten Instanz einen Token-Tausch mit Twitch.
+    const expiresAt = stored.token_expires_at ? Date.parse(stored.token_expires_at) : 0;
+    const access = stored.access_token_enc ? decryptSecret(stored.access_token_enc) : null;
+
+    if (access && Number.isFinite(expiresAt) && expiresAt > Date.now() + 120_000) {
+      botCache = {
+        userId: stored.twitch_user_id,
+        login: stored.twitch_login,
+        token: access,
+        expiresAt,
+      };
+      return ok({ userId: botCache.userId, token: botCache.token });
+    }
+
+    const refreshToken = decryptSecret(stored.refresh_token_enc);
+    if (!refreshToken) return err('Bot-Token konnte nicht gelesen werden.');
+
+    const refreshed = await refreshTwitchToken(refreshToken);
+    if (!refreshed.ok) {
+      if (isTwitchAuthGone(refreshed.error)) {
+        log.warn('twitch.bot.revoked', { login: stored.twitch_login });
+        return err('Die Anmeldung des Bot-Accounts wurde widerrufen. Bitte neu verbinden.');
+      }
+      return err(`Bot-Token-Refresh fehlgeschlagen: ${refreshed.error.message}`);
+    }
+
+    // Twitch gibt beim Refresh ein neues Refresh-Token aus. Ohne das
+    // Zurueckschreiben waere es nach dem naechsten Kaltstart verloren.
+    await updateBotTokens({
+      accessTokenEnc: encryptSecret(refreshed.value.accessToken),
+      refreshTokenEnc: encryptSecret(refreshed.value.refreshToken) ?? stored.refresh_token_enc,
+      tokenExpiresAt: new Date(
+        Date.now() + refreshed.value.expiresInSeconds * 1000,
+      ).toISOString(),
+      scopes: refreshed.value.scopes,
+    });
+
+    botCache = {
+      userId: stored.twitch_user_id,
+      login: stored.twitch_login,
+      token: refreshed.value.accessToken,
+      expiresAt: Date.now() + refreshed.value.expiresInSeconds * 1000,
+    };
+    return ok({ userId: botCache.userId, token: botCache.token });
+  }
+
+  // Rueckfallebene: Token aus der Umgebung.
   const refreshToken = env.botTwitchRefreshToken;
-  if (!refreshToken) return err('Kein Bot-Account konfiguriert (BOT_TWITCH_REFRESH_TOKEN).');
+  if (!refreshToken) return err('Kein Bot-Account verbunden.');
 
   const refreshed = await refreshTwitchToken(refreshToken);
   if (!refreshed.ok) return err(`Bot-Token-Refresh fehlgeschlagen: ${refreshed.error.message}`);

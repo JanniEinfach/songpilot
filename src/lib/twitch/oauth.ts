@@ -3,7 +3,7 @@ import 'server-only';
 import { appUrl, env } from '@/env';
 import { requestJson, type HttpError } from '@/lib/util/http';
 import { err, ok, type Result } from '@/lib/util/result';
-import { TWITCH_ID_BASE, TWITCH_STREAMER_SCOPES } from '@/lib/twitch/config';
+import { TWITCH_BOT_SCOPES, TWITCH_ID_BASE, TWITCH_STREAMER_SCOPES } from '@/lib/twitch/config';
 
 export type TwitchTokenSet = {
   accessToken: string;
@@ -23,15 +23,28 @@ export function twitchRedirectUri(): string {
   return `${appUrl()}/api/auth/twitch/callback`;
 }
 
-export function buildTwitchAuthorizeUrl(state: string, forceVerify = false): string {
+/**
+ * Autorisierungs-URL fuer Twitch.
+ *
+ * `bot: true` fragt die schlanken Bot-Rechte an (Chat lesen und schreiben)
+ * statt der Streamer-Rechte. Die Callback-URL bleibt in beiden Faellen
+ * dieselbe - eine zweite muesste man von Hand in der Twitch-Konsole
+ * eintragen, und genau das soll niemand tun muessen.
+ */
+export function buildTwitchAuthorizeUrl(
+  state: string,
+  options: { bot?: boolean; forceVerify?: boolean } = {},
+): string {
+  const scopes = options.bot ? TWITCH_BOT_SCOPES : TWITCH_STREAMER_SCOPES;
+
   const params = new URLSearchParams({
     client_id: env.twitchClientId,
     redirect_uri: twitchRedirectUri(),
     response_type: 'code',
-    scope: TWITCH_STREAMER_SCOPES.join(' '),
+    scope: (scopes as readonly string[]).join(' '),
     state,
   });
-  if (forceVerify) params.set('force_verify', 'true');
+  if (options.forceVerify) params.set('force_verify', 'true');
 
   return `${TWITCH_ID_BASE}/authorize?${params.toString()}`;
 }

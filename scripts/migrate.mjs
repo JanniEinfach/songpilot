@@ -203,17 +203,32 @@ try {
 
   if (!dryRun && failed === 0) {
     // Kurzer Funktionstest, damit nicht nur "kein Fehler" gemeldet wird.
-    const check = await client.query(`
-      select
+    //
+    // Gezaehlt werden ausdruecklich nur die Tabellen von SongPilot. In
+    // derselben Datenbank kann ein weiteres Projekt liegen (hier GuildPilot
+    // mit gp_*-Tabellen). Ein "Tabellen in public: 39" nach einer Migration,
+    // die eine einzige Tabelle anlegt, sieht aus wie ein Unfall - und genau
+    // so wurde es auch einmal gelesen.
+    const check = await client.query(
+      `select
         (select count(*)::int from information_schema.tables
-          where table_schema = 'public' and table_type = 'BASE TABLE') as tabellen,
+          where table_schema = 'public' and table_type = 'BASE TABLE') as gesamt,
+        (select count(*)::int from information_schema.tables
+          where table_schema = 'public' and table_type = 'BASE TABLE'
+            and left(table_name, 3) <> 'gp_'
+            and left(table_name, 1) <> '_') as eigene,
         (select count(*)::int from information_schema.routines
-          where routine_schema = 'public' and routine_name like 'sp\\_%') as funktionen
-    `);
+          where routine_schema = 'public' and routine_name like 'sp\_%') as funktionen`
+    );
     const row = check.rows[0];
+    const fremd = row.gesamt - row.eigene;
+
     console.log('');
-    console.log(`Tabellen in public:      ${row.tabellen}`);
+    console.log(`SongPilot-Tabellen:      ${row.eigene}`);
     console.log(`sp_*-Funktionen:         ${row.funktionen}`);
+    if (fremd > 0) {
+      console.log(`Hinweis: ${fremd} weitere Tabellen im selben Schema gehoeren anderen Projekten.`);
+    }
   }
 } finally {
   await client.end().catch(() => {});

@@ -181,9 +181,19 @@ export async function claimEvent(messageId: string): Promise<boolean> {
 // OAuth-State (CSRF)
 // ---------------------------------------------------------------------------
 
+/**
+ * Anbieter eines OAuth-Vorgangs.
+ *
+ * 'twitch-bot' ist bewusst ein eigener Wert und nicht bloss ein Zusatzfeld:
+ * der Bot-Login nutzt dieselbe Callback-URL wie der Streamer-Login. Ohne
+ * saubere Trennung koennte eine Bot-Autorisierung als Anmeldung durchgehen
+ * und eine Sitzung eroeffnen.
+ */
+export type OAuthProvider = 'twitch' | 'spotify' | 'twitch-bot';
+
 export async function saveOAuthState(input: {
   state: string;
-  provider: 'twitch' | 'spotify';
+  provider: OAuthProvider;
   channelId: string | null;
   redirect: string | null;
 }): Promise<void> {
@@ -200,7 +210,7 @@ export async function saveOAuthState(input: {
 /** Liest und verbraucht den State (einmalige Verwendung). */
 export async function consumeOAuthState(
   state: string,
-  provider: 'twitch' | 'spotify',
+  provider: OAuthProvider,
   maxAgeSeconds = 900,
 ): Promise<{ channelId: string | null; redirect: string | null } | null> {
   const result = await db()

@@ -4,6 +4,7 @@ import { PlaylistPanel } from '@/app/dashboard/_components/playlist-panel';
 import { QueuePanel } from '@/app/dashboard/_components/queue-panel';
 import { SettingsForm } from '@/app/dashboard/_components/settings-form';
 import { ConnectionPanel, NowPlayingPanel } from '@/app/dashboard/_components/status';
+import { BotAccountPanel } from '@/app/dashboard/_components/bot-panel';
 import { CoopPanel } from '@/app/dashboard/_components/coop-panel';
 import { TrustedPanel } from '@/app/dashboard/_components/trusted-panel';
 import { rotateOverlayTokenAction } from '@/app/dashboard/actions';
@@ -15,6 +16,7 @@ import { ALL_COMMANDS } from '@/lib/bot/commands';
 import { findChannelById } from '@/lib/db/channels';
 import { listBlocklist, readStats } from '@/lib/db/misc';
 import { countPlaylistTracks } from '@/lib/db/playlist';
+import { readBotAccountSummary } from '@/lib/db/bot-account';
 import { findCoopSession } from '@/lib/db/coop';
 import { listTrustedUsers } from '@/lib/db/trust';
 import type { ChannelRow, StatsPayload } from '@/lib/db/types';
@@ -86,6 +88,7 @@ export default async function DashboardPage({
   const { channel, settings } = await requireChannel();
   const query = await searchParams;
   const spotifyStatus = typeof query.spotify === 'string' ? query.spotify : null;
+  const botStatus = typeof query.bot === 'string' ? query.bot : null;
 
   // Das offene Dashboard treibt den Player-Sync mit an - genau wie das
   // OBS-Overlay. Der LivePoller rendert alle paar Sekunden neu; die
@@ -139,6 +142,13 @@ export default async function DashboardPage({
   const base = appUrl();
   const isOwner = env.ownerTwitchLogin === channel.twitch_login.toLowerCase();
 
+  // Der Bot gehoert der Instanz, nicht dem Kanal - nur der Betreiber sieht ihn.
+  // Ob ein Bot-Account existiert, muss JEDER Streamer sehen - davon haengt ab,
+  // ob er "Bot-Account" als Absender waehlen kann. Verwalten darf ihn nur der
+  // Betreiber. Geladen wird bewusst die geheimnisfreie Sicht.
+  const botAccount = await optional('bot-account', () => readBotAccountSummary(), null);
+  const hasBotAccount = Boolean(botAccount) || Boolean(env.botTwitchRefreshToken);
+
   return (
     <div style={{ display: 'grid', gap: '0.9rem' }}>
       <div className="dash-grid">
@@ -148,7 +158,7 @@ export default async function DashboardPage({
           settings={settings}
           spotifyStatus={spotifyStatus}
           hasPlatformApp={Boolean(env.spotifyClientId && env.spotifyClientSecret)}
-          hasBotAccount={Boolean(env.botTwitchRefreshToken)}
+          hasBotAccount={hasBotAccount}
           redirectUri={spotifyRedirectUri()}
         />
       </div>
@@ -180,7 +190,8 @@ export default async function DashboardPage({
       <SettingsForm
         settings={settings}
         rewards={rewards}
-        hasBotAccount={Boolean(env.botTwitchRefreshToken)}
+        hasBotAccount={hasBotAccount}
+        botName={botAccount?.display_name ?? botAccount?.twitch_login ?? null}
       />
 
       <div className="dash-grid">
@@ -240,6 +251,8 @@ export default async function DashboardPage({
           </ul>
         </div>
       </section>
+
+      {isOwner && <BotAccountPanel account={botAccount} status={botStatus} />}
 
       <SupportCard compact />
 

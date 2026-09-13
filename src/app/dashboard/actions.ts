@@ -3,11 +3,13 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
+import { env } from '@/env';
 import { requireChannelOrThrow } from '@/lib/auth';
 import { translator } from '@/lib/bot/messages';
 import { addRequest } from '@/lib/bot/request';
 import { encryptSecret } from '@/lib/crypto';
 import { rotateOverlayToken, updateChannel, updateSettings } from '@/lib/db/channels';
+import { deleteBotAccount } from '@/lib/db/bot-account';
 import { endCoop, findChannelForCoop, inviteCoop, respondCoop } from '@/lib/db/coop';
 import { addBlock, removeBlock } from '@/lib/db/misc';
 import { clearQueue, findItem, promote, setStatus } from '@/lib/db/queue';
@@ -25,7 +27,7 @@ import { disconnectSpotify } from '@/lib/spotify/tokens';
 import { ALLOWED_PREFIXES } from '@/lib/twitch/config';
 import { ensureSubscriptions } from '@/lib/twitch/eventsub';
 import { getUserByLogin } from '@/lib/twitch/helix';
-import { appToken } from '@/lib/twitch/tokens';
+import { appToken, clearBotCache } from '@/lib/twitch/tokens';
 import { refreshLiveStatus } from '@/lib/twitch/live';
 import { errorMessage, log } from '@/lib/util/log';
 
@@ -491,5 +493,29 @@ export async function respondCoopAction(form: FormData): Promise<void> {
 export async function endCoopAction(): Promise<void> {
   const { channel } = await requireChannelOrThrow();
   await endCoop(channel.id);
+  refresh();
+}
+
+// ---------------------------------------------------------------------------
+// Bot-Account der Instanz
+// ---------------------------------------------------------------------------
+
+/**
+ * Trennt den dedizierten Bot-Account.
+ *
+ * Nur für den Betreiber: Der Bot schreibt im Namen aller Kanäle, die ihn als
+ * Absender gewählt haben. Ihn zu entfernen ist ein instanzweiter Eingriff und
+ * gehört nicht in die Hand eines beliebigen angemeldeten Nutzers.
+ */
+export async function disconnectBotAccountAction(): Promise<void> {
+  const { session } = await requireChannelOrThrow();
+
+  const owner = env.ownerTwitchLogin;
+  if (!owner || session.twitchLogin.toLowerCase() !== owner) {
+    throw new Error('Das darf nur der Betreiber der Instanz.');
+  }
+
+  await deleteBotAccount();
+  clearBotCache();
   refresh();
 }

@@ -5,6 +5,9 @@ import { setSessionCookie } from '@/lib/auth';
 import { encryptSecret } from '@/lib/crypto';
 import { ensureSettings, upsertChannelFromTwitch } from '@/lib/db/channels';
 import { consumeOAuthState } from '@/lib/db/misc';
+import { saveBotAccount } from '@/lib/db/bot-account';
+import { env } from '@/env';
+import { TWITCH_BOT_SCOPES } from '@/lib/twitch/config';
 import { createSessionToken } from '@/lib/session';
 import { ensureSubscriptions } from '@/lib/twitch/eventsub';
 import { getSelf } from '@/lib/twitch/helix';
@@ -31,6 +34,13 @@ export async function GET(request: NextRequest) {
   if (!code || !state) return fail('state');
 
   try {
+    // Zuerst pruefen, ob das die Anmeldung des Bot-Accounts ist. Beide
+    // Ablaeufe teilen sich diese Callback-URL, damit in der Twitch-Konsole
+    // keine zweite eingetragen werden muss - unterschieden werden sie am
+    // provider des States, der nur einmal verwendbar ist.
+    const botState = await consumeOAuthState(state, 'twitch-bot');
+    if (botState) return await completeBotLogin(code, botState.channelId);
+
     const stored = await consumeOAuthState(state, 'twitch');
     if (!stored) return fail('state');
 
@@ -91,4 +101,62 @@ export async function GET(request: NextRequest) {
     log.error('auth.twitch.callback.failed', { error: errorMessage(error) });
     return fail('config');
   }
+}
+
+/**
+ * Schliesst die Anmeldung des dedizierten Bot-Accounts ab.
+ *
+ * Hier entsteht bewusst KEINE Sitzung und KEIN Kanal: Der Bot ist ein
+ * Werkzeug der Instanz, kein Nutzer. Wer sich hier anmeldet, bekommt dadurch
+ * keinerlei Zugriff auf das Dashboard.
+ */
+async function completeBotLogin(code: string, channelId: string | null): Promise<NextResponse> {
+  const tokens = await exchangeTwitchCode(code);
+  if (!tokens.ok) {
+    log.warn('auth.bot.exchange.failed', { error: tokens.error });
+    return NextResponse.redirect(`${appUrl()}/dashboard?bot=token`);
+  }
+
+  const profile = await getSelf(tokens.value.accessToken);
+  if (!profile.ok) {
+    log.warn('auth.bot.profile.failed', { error: profile.error });
+    return NextResponse.redirect(`${appUrl()}/dashboard?bot=token`);
+  }
+
+  // Fehlende Rechte jetzt melden, nicht erst wenn im Betrieb keine Nachricht
+  // mehr ankommt. Twitch gibt stillschweigend weniger Scopes aus, wenn der
+  // Nutzer im Dialog etwas abwaehlt.
+  const granted = new Set(tokens.value.scopes);
+  const missing = TWITCH_BOT_SCOPES.filter((scope) => !granted.has(scope));
+  if (missing.length > 0) {
+    log.warn('auth.bot.scopes.missing', { missing });
+    return NextResponse.redirect(`${appUrl()}/dashboard?bot=scopes`);
+  }
+
+  if (!tokens.value.refreshToken) {
+    return NextResponse.redirect(`${appUrl()}/dashboard?bot=token`);
+  }
+
+  // Sicherheitsnetz gegen den haeufigsten Fehler: versehentlich den eigenen
+  // Account statt des Bots autorisieren. Der Betreiber wuerde dann im Namen
+  // aller Kanaele unter seinem eigenen Namen schreiben.
+  const owner = env.ownerTwitchLogin;
+  if (owner && profile.value.login.toLowerCase() === owner) {
+    log.warn('auth.bot.is_owner', { login: profile.value.login });
+    return NextResponse.redirect(`${appUrl()}/dashboard?bot=owneraccount`);
+  }
+
+  await saveBotAccount({
+    twitchUserId: profile.value.id,
+    twitchLogin: profile.value.login,
+    displayName: profile.value.display_name || profile.value.login,
+    accessTokenEnc: encryptSecret(tokens.value.accessToken),
+    refreshTokenEnc: encryptSecret(tokens.value.refreshToken) ?? '',
+    tokenExpiresAt: new Date(Date.now() + tokens.value.expiresInSeconds * 1000).toISOString(),
+    scopes: tokens.value.scopes,
+    connectedBy: channelId,
+  });
+
+  log.info('auth.bot.connected', { login: profile.value.login });
+  return NextResponse.redirect(`${appUrl()}/dashboard?bot=ok`);
 }

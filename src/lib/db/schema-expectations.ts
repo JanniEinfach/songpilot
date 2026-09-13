@@ -9,6 +9,7 @@
 
 export const EXPECTED_TABLES = [
   'blocklist',
+  'bot_account',
   'channel_settings',
   'channels',
   'coop_sessions',

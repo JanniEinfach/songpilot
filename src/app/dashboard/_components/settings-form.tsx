@@ -72,10 +72,13 @@ export function SettingsForm({
   settings,
   rewards,
   hasBotAccount,
+  botName,
 }: {
   settings: SettingsRow;
   rewards: CustomReward[];
   hasBotAccount: boolean;
+  /** Anzeigename des Bot-Accounts, falls verbunden. */
+  botName?: string | null;
 }) {
   return (
     <section className="panel">
@@ -123,7 +126,9 @@ export function SettingsForm({
             <select id="sender_identity" name="sender_identity" defaultValue={settings.sender_identity}>
               <option value="broadcaster">mein eigener Account</option>
               <option value="bot" disabled={!hasBotAccount}>
-                Bot-Account {hasBotAccount ? '' : '(nicht konfiguriert)'}
+                {hasBotAccount
+                  ? `Bot-Account${botName ? ` (${botName})` : ''}`
+                  : 'Bot-Account (keiner verbunden)'}
               </option>
             </select>
           </div>
