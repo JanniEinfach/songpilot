@@ -67,7 +67,81 @@ richtigen Weg gezeigt. Du musst niemanden manuell freischalten.
 
 ---
 
-## 3. Was der Betrieb kostet
+## 3. Warum SongPilot nichts kosten darf
+
+Kurz: **Geld für den Bot zu verlangen, verbietet Spotify.** Nicht "ist heikel",
+sondern steht so in der Developer Policy, Abschnitt IV:
+
+> Except for the limited commercial uses for Non-Streaming SDAs (set out below)
+> commercial uses are not permitted for SDAs. Some examples of commercial uses
+> that are not allowed include: **the sale, whether integrated or as a standalone
+> product, of a Streaming SDA** […] **or sale of access to any of the foregoing**;
+> **any e-commerce (e.g., in-app payment or monetization) initiated via a
+> Streaming SDA**; the sale of advertising, sponsorships, or promotions on the
+> Streaming SDA itself.
+>
+> — [Spotify Developer Policy](https://developer.spotify.com/policy), Stand 15. Mai 2025
+
+Die Ausnahme gilt nur für *Non-Streaming SDAs*. SongPilot ist keins: die App
+steuert die Wiedergabe von Tonaufnahmen und verlangt deshalb Premium — genau
+die Eigenschaft, an der dieselbe Regel Streaming festmacht.
+
+"5 € dafür, dass jemand den Bot nutzen kann" ist damit wörtlich *sale of access
+to a Streaming SDA*. Der Preis spielt keine Rolle, auch 1 € wäre es.
+
+**Was passiert, wenn Spotify es bemerkt:** Entzug des API-Zugriffs. Nicht nur
+für die Plattform-App, sondern potenziell für alles, was mit dem Konto
+zusammenhängt. Du hättest dann zahlende Kunden ohne Produkt.
+
+### Und das Trinkgeld?
+
+Das ist ein Graubereich, aber ein deutlich anderer. Es ist keine Bezahlung *für*
+etwas: keine Zahlung in der App, keine Freischaltung, keine Funktion hängt daran,
+und es ist ausdrücklich als freiwillig gekennzeichnet. Damit fällt es nicht unter
+"sale of access". Risikofrei ist es trotzdem nicht — `monetization initiated via
+a Streaming SDA` ist weit formuliert.
+
+Was das Trinkgeld unbedingt bleiben muss, damit die Unterscheidung trägt:
+- kein Betrag schaltet irgendetwas frei
+- keine Nennung, kein Badge, kein Vorrang beim Support
+- keine "Pro"-Version, keine höheren Limits, keine Extras
+- der Knopf bleibt außerhalb des Produktflusses (Startseite, Fußzeile, Dashboard —
+  nie im Overlay, nie in einem Dialog, der eine Funktion blockiert)
+
+Der Code hält das ein und dokumentiert es an Ort und Stelle
+(`src/app/_components/support.tsx`). Wer das später aufweicht, verschiebt das
+Ganze in die verbotene Kategorie.
+
+### Wenn du trotzdem Geld verdienen willst
+
+| Weg | Geht das? |
+|---|---|
+| Twitch-Subs, Bits, Donations auf **deinem** Kanal | Ja. Hat mit Spotifys Regeln nichts zu tun. |
+| Trinkgeld für SongPilot | Graubereich, aktuell so umgesetzt, dass es trägt. |
+| 5 € pro Nutzer / Abo / "Pro"-Version | Nein. Siehe oben. |
+| Werbung auf der SongPilot-Seite | Nein — "sale of advertising … on the Streaming SDA itself". |
+| Bezahlte Einrichtung als Dienstleistung | Faktisch dasselbe wie Zugang verkaufen. Finger weg. |
+
+### Was zusätzlich dranhinge (falls du es je erwägst)
+
+Selbst ohne Spotify wäre Geldnehmen kein kleiner Schritt:
+
+- **Gewerbeanmeldung.** Verkauf ist gewerblich, auch nebenbei, auch bei 5 €.
+- **Umsatzsteuer im EU-Ausland.** Digitale Leistungen an Verbraucher in anderen
+  EU-Ländern werden ab dem ersten Euro im Land des Käufers besteuert
+  (OSS-Verfahren). Die Kleinunternehmerregelung deckt das *nicht* ab.
+- **Widerrufsrecht.** 14 Tage für Verbraucher; bei digitalen Leistungen brauchst
+  du eine ausdrückliche Zustimmung zum sofortigen Beginn plus Verzichtserklärung.
+- **AGB** und ein Impressum, das dann zwingend vollständig ist.
+- **Revolut.** `revolut.me` ist ein Privatkonto. Geschäftliche Einnahmen darüber
+  verstoßen gegen Revoluts Privatkunden-Bedingungen — im schlimmsten Fall wird
+  das Konto eingefroren, mit dem Guthaben darin.
+- **Keine Automatik.** Revolut hat keine Kasse und keine Rückmeldung an den
+  Server. Jede Zahlung müsstest du von Hand prüfen und freischalten.
+
+---
+
+## 4. Was der Betrieb kostet
 
 | Posten | Tarif | Grenze |
 |---|---|---|
@@ -88,7 +162,7 @@ Wenn es eng wird, in dieser Reihenfolge:
 
 ---
 
-## 4. Ankündigung auf X/Twitter
+## 5. Ankündigung auf X/Twitter
 
 ### Einzelner Post
 
@@ -157,7 +231,7 @@ Gegenleistung – alle Funktionen bleiben für alle offen.
 
 ---
 
-## 5. Was du erwarten solltest
+## 6. Was du erwarten solltest
 
 Die drei wahrscheinlichsten Probleme nach einer Ankündigung:
 
