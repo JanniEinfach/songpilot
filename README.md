@@ -103,6 +103,16 @@ eigenes Overlay-Token und eigene Spotify-Verbindung. Alle OAuth-Tokens liegen
 **AES-256-GCM-verschlüsselt** in Supabase, RLS ist überall aktiv und ohne Policies
 (Deny-by-default) – nur der Server kommt an die Daten.
 
+Wer sich neu anmeldet, landet im Assistenten unter `/dashboard/setup`: vier
+Schritte, jeder Wert kopierfertig. Der Kern davon ist die **eigene Spotify-App**
+des Streamers. Spotify lässt einer fremden App im Development-Mode nur
+**25 Nutzer** zu, und jeder müsste einzeln per E-Mail freigeschaltet werden –
+als offenes Angebot ist das keine Grundlage. Mit eigener App entfällt das Limit
+vollständig, und die Spotify-Zugriffe laufen über den Zugang des Streamers.
+
+Was vor einer öffentlichen Ankündigung noch zu setzen ist, steht in
+**[docs/LAUNCH.md](docs/LAUNCH.md)** – inklusive fertiger Ankündigungstexte.
+
 ---
 
 ## Schnellstart
@@ -125,6 +135,7 @@ npm run dev
 
 Twitch- und Spotify-App anlegen, Schlüssel eintragen: **[docs/SETUP.md](docs/SETUP.md)**
 Deployment auf Vercel: **[docs/DEPLOY.md](docs/DEPLOY.md)**
+Anderen Streamern anbieten: **[docs/LAUNCH.md](docs/LAUNCH.md)**
 
 ### Voraussetzungen
 - Node 20+

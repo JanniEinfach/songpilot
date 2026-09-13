@@ -39,16 +39,33 @@ export default async function SetupPage() {
   // Schritt 2 darf uebersprungen werden, solange eine Plattform-App existiert
   // und der Streamer noch in deren 25 Plaetze passt.
   const appStepDone = hasOwnApp;
-  const done = [true, appStepDone || platformApp, spotifyConnected, true].filter(Boolean).length;
+
+  // Fortschritt ehrlich zaehlen. Frueher stand hier "4 von 4", obwohl Schritt 2
+  // offen war - Schritt 4 wurde als erledigt mitgezaehlt, obwohl wir gar nicht
+  // wissen koennen, ob das Overlay in OBS liegt. Eine Anzeige, die faelschlich
+  // "fertig" meldet, ist schlimmer als gar keine.
+  //
+  // Schritt 2 gilt als erledigt, wenn entweder eine eigene App hinterlegt ist
+  // oder die Verbindung ueber die Plattform-App nachweislich funktioniert -
+  // dann war er schlicht nicht noetig.
+  const appStepSettled = hasOwnApp || (platformApp && spotifyConnected);
+  const steps = [true, appStepSettled, spotifyConnected];
+  const done = steps.filter(Boolean).length;
+  const allDone = done === steps.length;
 
   return (
     <div style={{ display: 'grid', gap: '0.9rem', maxWidth: '52rem' }}>
       <header style={{ display: 'grid', gap: '0.4rem' }}>
-        <p className="eyebrow">Einrichtung · {done} von 4</p>
-        <h1 style={{ fontSize: 'var(--step-3)' }}>In fünf Minuten sendebereit</h1>
+        <p className="eyebrow">
+          {allDone ? 'Einrichtung · fertig' : `Einrichtung · ${done} von ${steps.length} erledigt`}
+        </p>
+        <h1 style={{ fontSize: 'var(--step-3)' }}>
+          {allDone ? 'Alles verbunden' : 'In fünf Minuten sendebereit'}
+        </h1>
         <p style={{ margin: 0, color: 'var(--color-ink-3)', fontSize: 'var(--step--1)' }}>
-          Jeder Wert unten ist kopierbar. Du musst nichts abtippen und nichts verstehen –
-          nur einfügen.
+          {allDone
+            ? 'Songwünsche funktionieren. Hier unten steht, was du sonst noch einrichten kannst.'
+            : 'Jeder Wert unten ist kopierbar. Du musst nichts abtippen und nichts verstehen – nur einfügen.'}
         </p>
       </header>
 
