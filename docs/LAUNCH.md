@@ -13,16 +13,27 @@ fertigen Texte für die Ankündigung.
 | `SUPPORT_URL` setzen | Sonst fehlt der Unterstützen-Knopf komplett (Absicht, kein Fehler). | Startseite unten |
 | `/api/health?deep=1` grün | Tabellen und Funktionen vollständig. | `ok: true` |
 
+Alle vier auf einmal – Werte anpassen:
+
 ```bash
-# Beispiel – Werte anpassen, dann einmal neu deployen
-npx vercel env add SUPPORT_URL production
-npx vercel env add LEGAL_NAME production
-npx vercel env add LEGAL_ADDRESS production   # Zeilen mit | trennen
-npx vercel env add LEGAL_EMAIL production
+npm run env:public --   SUPPORT_URL=https://revolut.me/DEIN-NAME   LEGAL_NAME="Vorname Nachname"   LEGAL_ADDRESS="Musterweg 1|12345 Musterstadt|Deutschland"   LEGAL_EMAIL=du@example.com
 ```
 
-`LEGAL_ADDRESS` wird an `|` umgebrochen, z. B.
-`Musterweg 1|12345 Musterstadt|Deutschland`.
+Danach einmal neu deployen, sonst greifen die Werte nicht:
+
+```bash
+git commit --allow-empty -m "chore: Variablen uebernehmen" && git push
+```
+
+Hinweise:
+- `LEGAL_ADDRESS` wird an `|` umgebrochen.
+- Das Skript ersetzt bestehende Werte, statt sie zu verdoppeln – ein zweiter
+  Eintrag mit gleichem Namen wuerde das Deployment zum Scheitern bringen.
+- Es gibt Werte nie aus, nur deren Laenge.
+- `npx vercel env add` funktioniert hier **nicht**: der Projekt-Token ist
+  team-gebunden, die CLI versucht damit zuerst den Benutzer aufzuloesen und
+  scheitert mit „User not found“. Alternativ geht der Weg über die
+  Weboberfläche von Vercel.
 
 ---
 
