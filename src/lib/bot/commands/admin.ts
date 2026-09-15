@@ -6,7 +6,29 @@ import { updateSettings } from '@/lib/db/channels';
 import { addBlock, removeBlockByValue } from '@/lib/db/misc';
 import { clearQueue, findPlaying } from '@/lib/db/queue';
 import type { BlockKind } from '@/lib/db/types';
+import { log } from '@/lib/util/log';
 import { clampInt } from '@/lib/util/misc';
+
+/**
+ * Haelt fest, WER die Song-Requests an- oder abgeschaltet hat.
+ *
+ * Nach einem Vorfall ergaenzt, bei dem die Requests mitten im Stream aus
+ * waren und sich hinterher nicht mehr rekonstruieren liess, ob das ein
+ * Chat-Befehl oder ein Klick im Dashboard war. Die Datenbank speichert nur
+ * den Zustand, nicht seine Herkunft.
+ */
+function logToggle(
+  ctx: Parameters<CommandSpec['handler']>[0],
+  enabled: boolean,
+  command: string,
+): void {
+  log.info('settings.enabled.changed', {
+    channelId: ctx.channel.id,
+    enabled,
+    via: `chat:${command}`,
+    by: ctx.chatter.login,
+  });
+}
 
 /** `!sron` / `!sroff` / `!srtoggle` */
 export const srOnCommand: CommandSpec = {
@@ -14,6 +36,7 @@ export const srOnCommand: CommandSpec = {
   modOnly: true,
   handler: async (ctx) => {
     await updateSettings(ctx.channel.id, { enabled: true });
+    logToggle(ctx, true, 'sron');
     return ctx.tr('toggle.on');
   },
 };
@@ -23,6 +46,7 @@ export const srOffCommand: CommandSpec = {
   modOnly: true,
   handler: async (ctx) => {
     await updateSettings(ctx.channel.id, { enabled: false });
+    logToggle(ctx, false, 'sroff');
     return ctx.tr('toggle.off');
   },
 };
@@ -33,6 +57,7 @@ export const srToggleCommand: CommandSpec = {
   handler: async (ctx) => {
     const next = !ctx.settings.enabled;
     await updateSettings(ctx.channel.id, { enabled: next });
+    logToggle(ctx, next, 'srtoggle');
     return next ? ctx.tr('toggle.on') : ctx.tr('toggle.off');
   },
 };

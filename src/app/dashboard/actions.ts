@@ -56,7 +56,12 @@ export async function toggleEnabledAction(form: FormData): Promise<void> {
   const next = form.get('value') === 'on' ? true : form.get('value') === 'off' ? false : !settings.enabled;
 
   await updateSettings(channel.id, { enabled: next });
-  log.info('dashboard.toggle', { channelId: channel.id, enabled: next });
+  log.info('settings.enabled.changed', {
+    channelId: channel.id,
+    enabled: next,
+    via: 'dashboard:toggle',
+    by: channel.twitch_login,
+  });
   refresh();
 }
 

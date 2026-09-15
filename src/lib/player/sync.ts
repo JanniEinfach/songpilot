@@ -219,7 +219,15 @@ export async function syncChannel(
   }
 
   // 4) Naechsten Song rechtzeitig uebergeben.
-  if (settings.queue_mode === 'managed' && settings.enabled) {
+  // Bewusst OHNE Pruefung auf `settings.enabled`.
+  //
+  // Der Schalter heisst "Song-Requests aktiv" und bedeutet: keine NEUEN
+  // Wuensche. Frueher hielt er zusaetzlich die Wiedergabe an - wer mitten im
+  // Stream die Wuensche schloss, bei dem blieb auch die Musik stehen. Das sah
+  // aus wie ein Ausfall und ist genau so einmal gemeldet worden.
+  //
+  // Geprueft wird `enabled` deshalb nur noch beim Annehmen (siehe addRequest).
+  if (settings.queue_mode === 'managed') {
     const duration = snapshot.duration_ms ?? 0;
     const progress = snapshot.progress_ms ?? 0;
     const remainingMs = Math.max(0, duration - progress);

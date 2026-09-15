@@ -439,7 +439,7 @@ describe('Auswertung und Wartung', () => {
     expect(states.rows[0]!.n).toBe(0);
   });
 
-  it('findet mit sp_due_for_sync nur aktive Kanaele mit Arbeit', async () => {
+  it('findet mit sp_due_for_sync nur Kanaele mit Arbeit', async () => {
     await db.query(
       `insert into queue_items (channel_id, status, sort_order, track_id, track_uri, track_name, artist_names, duration_ms)
        values ($1, 'queued', 1, 'sync', 'spotify:track:sync', 'Sync', 'X', 1000)`,
@@ -452,9 +452,14 @@ describe('Auswertung und Wartung', () => {
     const due = await db.query('select * from sp_due_for_sync(10)');
     expect(due.rows).toHaveLength(1);
 
+    // Frueher stand hier das Gegenteil: ein Kanal mit abgeschalteten Requests
+    // wurde uebersprungen. Das hat im Betrieb dazu gefuehrt, dass mit den
+    // Wuenschen auch die Musik stehenblieb - bereits eingereihte Songs wurden
+    // nie mehr uebergeben. Der Schalter bedeutet "keine NEUEN Wuensche", nicht
+    // "Wiedergabe anhalten".
     await db.query('update channel_settings set enabled = false where channel_id = $1', [channelId]);
     const disabled = await db.query('select * from sp_due_for_sync(10)');
-    expect(disabled.rows).toHaveLength(0);
+    expect(disabled.rows).toHaveLength(1);
 
     await db.query('update channel_settings set enabled = true where channel_id = $1', [channelId]);
   });
@@ -835,5 +840,78 @@ describe('Koop-Sitzungen', () => {
 
     const rows = await db.query('select id from coop_sessions');
     expect(rows.rows).toHaveLength(0);
+  });
+});
+
+/**
+ * "Song-Requests aus" darf die Wiedergabe nicht anhalten.
+ *
+ * Realer Vorfall: Mitten im Stream wurden die Requests abgeschaltet. Damit
+ * hoerte auch die Musik auf - die bereits eingereihten Songs wurden nie mehr
+ * an Spotify uebergeben, und der Cron liess den Kanal ganz aus. Fuer den
+ * Streamer sah das so aus, als waere der Bot ausgefallen.
+ *
+ * Der Schalter heisst "Song-Requests aktiv" und soll genau das bedeuten:
+ * keine NEUEN Wuensche. Was schon in der Warteschlange steht, gehoert
+ * abgespielt.
+ */
+describe('Abgeschaltete Requests halten die Queue nicht an', () => {
+  let channelId2: string;
+
+  beforeAll(async () => {
+    const created = await db.query<{ id: string }>(
+      `insert into channels (twitch_user_id, twitch_login, twitch_display_name, overlay_token,
+                             spotify_refresh_token_enc)
+       values ('7001', 'pauseprobe', 'Pauseprobe', 'tok_pauseprobe', 'x') returning id`,
+    );
+    channelId2 = created.rows[0]!.id;
+    await db.query('insert into channel_settings (channel_id) values ($1)', [channelId2]);
+  });
+
+  const dueIds = async (): Promise<string[]> => {
+    const result = await db.query<{ sp_due_for_sync: string }>('select * from sp_due_for_sync(50)');
+    return result.rows.map((row) => row.sp_due_for_sync);
+  };
+
+  it('nimmt einen Kanal mit wartenden Songs auch dann mit, wenn Requests aus sind', async () => {
+    await db.query('delete from queue_items where channel_id = $1', [channelId2]);
+    await db.query('update channel_settings set enabled = false where channel_id = $1', [channelId2]);
+    await db.query(
+      `insert into queue_items (channel_id, track_id, track_uri, track_name, artist_names,
+                                duration_ms, source, status, sort_order)
+       values ($1, 't1', 'spotify:track:t1', 'Wartet', 'Interpret', 200000, 'chat', 'queued', 1)`,
+      [channelId2],
+    );
+
+    expect(await dueIds()).toContain(channelId2);
+  });
+
+  it('gibt den wartenden Song auch bei abgeschalteten Requests frei', async () => {
+    const claimed = await db.query<{ track_id: string }>('select * from sp_claim_next($1)', [
+      channelId2,
+    ]);
+    expect(claimed.rows[0]?.track_id).toBe('t1');
+  });
+
+  it('laesst einen Kanal ohne Arbeit weiterhin aus', async () => {
+    // Die Sparsamkeit bleibt: nur Kanaele, bei denen es etwas zu tun gibt.
+    await db.query('delete from queue_items where channel_id = $1', [channelId2]);
+    await db.query('delete from now_playing where channel_id = $1', [channelId2]);
+
+    expect(await dueIds()).not.toContain(channelId2);
+  });
+
+  it('laesst einen Kanal ohne Spotify weiterhin aus', async () => {
+    await db.query('update channels set spotify_refresh_token_enc = null where id = $1', [
+      channelId2,
+    ]);
+    await db.query(
+      `insert into queue_items (channel_id, track_id, track_uri, track_name, artist_names,
+                                duration_ms, source, status, sort_order)
+       values ($1, 't2', 'spotify:track:t2', 'Ohne Spotify', 'Interpret', 200000, 'chat', 'queued', 2)`,
+      [channelId2],
+    );
+
+    expect(await dueIds()).not.toContain(channelId2);
   });
 });
