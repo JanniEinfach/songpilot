@@ -26,8 +26,12 @@ name: Player-Sync
 
 on:
   workflow_dispatch:
-  # schedule:
-  #   - cron: '*/15 * * * *'
+  schedule:
+    # Sicherheitsnetz, kein Hauptantrieb. Den uebernehmen inzwischen die
+    # Chat-Nachrichten (siehe src/lib/player/heartbeat.ts). Dieser Lauf faengt
+    # den Fall ab, dass ein Kanal Songs in der Warteschlange hat, aber gerade
+    # niemand schreibt - dann bewegt sich sonst nichts.
+    - cron: '*/15 * * * *'
 
 concurrency:
   group: player-sync

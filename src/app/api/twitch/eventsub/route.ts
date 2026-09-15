@@ -2,6 +2,7 @@ import { after, type NextRequest } from 'next/server';
 
 import { deriveEventSubSecret } from '@/lib/crypto';
 import { claimEvent, setSubscriptionStatus } from '@/lib/db/misc';
+import { beat } from '@/lib/player/heartbeat';
 import { EVENTSUB_TYPES, looksLikeCommand } from '@/lib/twitch/config';
 import {
   handleChatMessage,
@@ -134,9 +135,19 @@ export async function POST(request: NextRequest) {
   const subscriptionType = request.headers.get(HEADER_SUBSCRIPTION_TYPE) ?? envelope.subscription.type;
 
   // --- Billiger Vorfilter fuer Chat --------------------------------------
+  //
+  // Nicht-Befehle werden weiterhin nicht verarbeitet. Sie treiben aber den
+  // Player an, bevor sie verworfen werden: Twitch ruft uns bei JEDER
+  // Chat-Nachricht auf, dieser Aufruf ist also ohnehin bezahlt. Ohne das
+  // bewegt sich die Warteschlange nur, solange irgendwo ein Overlay oder ein
+  // Dashboard offen ist - der serverseitige Cron laeuft auf dem Hobby-Tarif
+  // nur einmal taeglich.
   if (subscriptionType === EVENTSUB_TYPES.chatMessage) {
     const text = (envelope.event.message as { text?: string } | undefined)?.text ?? '';
-    if (!looksLikeCommand(text)) return noContent();
+    if (!looksLikeCommand(text)) {
+      after(() => beat(broadcasterId));
+      return noContent();
+    }
   }
 
   const messageId = request.headers.get(HEADER_MESSAGE_ID);
