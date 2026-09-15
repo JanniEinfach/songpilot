@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { LivePoller } from '@/app/dashboard/_components/client-bits';
+import { env } from '@/env';
 import { requireChannel } from '@/lib/auth';
 
 export const metadata: Metadata = {
@@ -11,6 +12,7 @@ export const metadata: Metadata = {
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { channel } = await requireChannel();
+  const isOwner = env.ownerTwitchLogin === channel.twitch_login.toLowerCase();
 
   return (
     <>
@@ -55,6 +57,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </Link>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+            {isOwner && (
+              <Link href="/dashboard/admin" className="btn btn--ghost btn--tiny" title="Alle Kanäle">
+                Übersicht
+              </Link>
+            )}
             <Link
               href="/dashboard/setup"
               className="btn btn--ghost btn--tiny"

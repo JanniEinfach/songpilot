@@ -19,6 +19,7 @@ export const EXPECTED_TABLES = [
   'playlist_tracks',
   'processed_events',
   'queue_items',
+  'request_rejections',
   'skip_votes',
   'trusted_users',
 ] as const;

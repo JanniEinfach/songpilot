@@ -10,6 +10,7 @@ import {
 } from '@/lib/bot/permissions';
 import { mirrorToPartner } from '@/lib/bot/coop-mirror';
 import { findFilterReason } from '@/lib/bot/filters';
+import { recordRejection } from '@/lib/db/rejections';
 import { findBlocks } from '@/lib/db/misc';
 import { enqueue, listPending, readNowPlaying, setStatus } from '@/lib/db/queue';
 import type { ChannelRow, RequestSource, SettingsRow } from '@/lib/db/types';
@@ -79,7 +80,31 @@ function pickPlayable(tracks: SpotifyTrack[]): SpotifyTrack | null {
  * Wird von `!sr`, von Channel-Points-Einlösungen und aus dem Dashboard
  * benutzt, damit alle Wege dieselben Regeln sehen.
  */
+/**
+ * Nimmt einen Songwunsch entgegen.
+ *
+ * Huellt den eigentlichen Ablauf ein, um jede Absage festzuhalten. Die
+ * Absagen entstehen an rund fuenfzehn Stellen weiter unten; sie dort einzeln
+ * zu protokollieren waere fehleranfaellig, und beim naechsten neuen Grund
+ * wuerde man es vergessen. Hier kommen alle zusammen.
+ */
 export async function addRequest(request: AddRequestInput): Promise<AddRequestOutcome> {
+  const outcome = await runRequest(request);
+
+  if (!outcome.accepted && outcome.reply) {
+    await recordRejection({
+      channelId: request.channel.id,
+      input: request.input,
+      reason: outcome.reply,
+      requestedBy: request.chatter.displayName || request.chatter.login,
+      source: request.source,
+    });
+  }
+
+  return outcome;
+}
+
+async function runRequest(request: AddRequestInput): Promise<AddRequestOutcome> {
   const { channel, settings, chatter, tr } = request;
   const mod = hasModPowers(chatter.flags);
   const prefix = settings.command_prefix;
