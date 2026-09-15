@@ -17,10 +17,20 @@
 #        CRON_SECRET = derselbe Wert wie in den Vercel Environment Variables
 #   2. Den `schedule`-Block unten einkommentieren.
 #
-# Kosten im Blick behalten: alle 15 Minuten sind ~96 Laeufe/Tag. Auf privaten
-# Repos zaehlt das gegen die kostenlosen Actions-Minuten. Eine kostenlose
-# Alternative ohne Minutenverbrauch ist ein externer Monitor (z. B.
-# cron-job.org), der dieselbe URL mit demselben Header aufruft.
+# KOSTEN - bitte vor jeder Aenderung des Intervalls nachrechnen:
+#   GitHub rundet JEDEN Lauf auf volle Minuten auf, auch wenn er 14 s dauert.
+#   Privates Repo, kostenloser Tarif: 2000 Minuten im Monat.
+#
+#     alle 15 min -> 96 Laeufe/Tag -> 2880 Min/Monat  -> REICHT NICHT
+#     alle 30 min -> 48 Laeufe/Tag -> 1440 Min/Monat  -> passt, mit Luft fuer CI
+#
+#   Ist das Kontingent leer, startet AUCH DIE CI NICHT MEHR - dann laesst sich
+#   nichts mehr deployen. Deshalb bewusst konservativ.
+#
+# Wer es feiner braucht: ein externer Monitor (z. B. cron-job.org, kostenlos,
+# Minutentakt) ruft dieselbe URL mit demselben Header auf und verbraucht keine
+# Actions-Minuten. Oder das Repo oeffentlich machen - dann sind die Minuten
+# unbegrenzt.
 # ---------------------------------------------------------------------------
 name: Player-Sync
 
@@ -31,7 +41,7 @@ on:
     # Chat-Nachrichten (siehe src/lib/player/heartbeat.ts). Dieser Lauf faengt
     # den Fall ab, dass ein Kanal Songs in der Warteschlange hat, aber gerade
     # niemand schreibt - dann bewegt sich sonst nichts.
-    - cron: '*/15 * * * *'
+    - cron: '*/30 * * * *'
 
 concurrency:
   group: player-sync
