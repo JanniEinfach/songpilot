@@ -227,22 +227,34 @@ export async function syncChannel(
   // aus wie ein Ausfall und ist genau so einmal gemeldet worden.
   //
   // Geprueft wird `enabled` deshalb nur noch beim Annehmen (siehe addRequest).
+  // 4) Spotify immer genau EINEN Song im Voraus geben.
+  //
+  // Frueher wurde erst kurz vor Songende uebergeben. Das setzte voraus, dass
+  // in genau diesem Fenster jemand nachsieht - und genau daran ist es
+  // gescheitert: Lief kein Overlay und schrieb niemand im Chat, endete der
+  // Song ins Leere und es blieb still.
+  //
+  // Jetzt liegt der naechste Song schon bei Spotify, sobald der aktuelle
+  // laeuft. Spotify spielt dann von selbst weiter, auch wenn uns eine Weile
+  // niemand aufweckt. Das Nachsehen entscheidet nur noch ueber die
+  // Buchhaltung (Overlay, Position), nicht mehr ueber die Musik.
+  //
+  // Preis: Der eine bereits uebergebene Song laesst sich nicht mehr
+  // zurueckholen. Das war aber schon immer so - sp_clear_queue und
+  // sp_remove_last fassen ohnehin nur 'queued' an, nie 'pushed'. Neu ist
+  // allein, dass dieses Fenster nun so lang ist wie der laufende Song statt
+  // ein paar Sekunden. Der Rest der Warteschlange bleibt frei bearbeitbar.
   if (settings.queue_mode === 'managed') {
-    const duration = snapshot.duration_ms ?? 0;
-    const progress = snapshot.progress_ms ?? 0;
-    const remainingMs = Math.max(0, duration - progress);
-    const leadMs = settings.push_lead_seconds * 1000;
-
-    const nothingPlaying = !snapshot.is_playing || duration === 0;
-    const nearingEnd = snapshot.is_playing && remainingMs <= leadMs;
-
-    // Ohne aktives Geraet antwortet Spotify auf /me/player mit 204 (state = null).
-    // Ein Push wuerde dann garantiert mit NO_ACTIVE_DEVICE scheitern - den
-    // Aufruf sparen wir uns und melden es stattdessen ans Overlay.
+    // Ohne aktives Geraet antwortet Spotify auf /me/player mit 204
+    // (state = null). Ein Push wuerde dann garantiert scheitern - den Aufruf
+    // sparen wir uns und melden es stattdessen ans Overlay.
     if (state === null) {
       snapshot.error_code = 'no_active_device';
       snapshot.error_message = 'Kein aktives Spotify-Geraet.';
-    } else if (nothingPlaying || nearingEnd) {
+    } else {
+      // pushNext gibt von sich aus nichts heraus, solange schon etwas
+      // uebergeben ist (sp_claim_next). Der Aufruf ist deshalb gefahrlos:
+      // es liegt immer hoechstens ein Song bei Spotify.
       const pending = await listPending(channel.id, 1);
       if (pending.length > 0) {
         const outcome = await pushNext(channel, state?.device?.id ?? undefined);

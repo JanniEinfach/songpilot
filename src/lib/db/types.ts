@@ -55,7 +55,6 @@ export type SettingsRow = {
   vote_skip_enabled: boolean;
   vote_skip_votes: number;
   queue_mode: 'managed' | 'direct';
-  push_lead_seconds: number;
   playlist_id: string | null;
   playlist_enabled: boolean;
   playlist_url: string | null;

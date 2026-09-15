@@ -231,20 +231,13 @@ export function SettingsForm({
               <option value="direct">direkt an Spotify</option>
             </select>
             <span className="hint">
-              Verwaltet: Reihenfolge liegt bei uns, Entfernen und Vorziehen funktionieren.
-              Direkt: jeder Wunsch geht sofort in die Spotify-Queue – dort aber nicht mehr änderbar.
+              Verwaltet: Die Reihenfolge liegt bei uns, Entfernen und Vorziehen funktionieren.
+              Spotify bekommt immer genau den nächsten Song – der eine lässt sich dann nicht
+              mehr zurückholen, der Rest der Warteschlange schon.
+              Direkt: jeder Wunsch geht sofort an Spotify und ist dort nicht mehr änderbar.
             </span>
           </div>
 
-          <NumberField
-            name="push_lead_seconds"
-            label="Vorlauf vor Songende"
-            suffix="Sekunden"
-            value={settings.push_lead_seconds}
-            min={5}
-            max={120}
-            hint="wann der nächste Song an Spotify übergeben wird"
-          />
 
         </Section>
 
