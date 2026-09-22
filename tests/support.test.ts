@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { supportEnabled, supportTiers, supportUrl } from '@/lib/support';
+import { supportEnabled, supportUrl } from '@/lib/support';
 
 const ORIGINAL = process.env.SUPPORT_URL;
 
@@ -19,7 +19,6 @@ describe('supportUrl', () => {
     setUrl(undefined);
     expect(supportUrl()).toBeNull();
     expect(supportEnabled()).toBe(false);
-    expect(supportTiers()).toEqual([]);
   });
 
   it('behandelt eine leere Variable wie "nicht gesetzt"', () => {
@@ -84,34 +83,20 @@ describe('supportUrl: Absicherung', () => {
   });
 });
 
-describe('supportTiers', () => {
-  it('haengt bei Revolut den Betrag an den Pfad', () => {
-    setUrl('https://revolut.me/jannieinfach');
-    const tiers = supportTiers();
-
-    expect(tiers.map((tier) => tier.href)).toEqual([
-      'https://revolut.me/jannieinfach/3eur',
-      'https://revolut.me/jannieinfach/7eur',
-      'https://revolut.me/jannieinfach/15eur',
-    ]);
+/**
+ * Frueher gab es drei Betragsstufen (3/7/15 EUR) mit eigenen Links. Sie sind
+ * entfernt worden: Vorschlaege dieser Art sehen nach Preisliste aus, und genau
+ * dieser Eindruck macht aus einer freiwilligen Zuwendung ein Entgelt. Der
+ * Betrag wird jetzt beim Zahlungsanbieter selbst gewaehlt.
+ */
+describe('Ein Ziel, kein Stufenmodell', () => {
+  it('liefert genau die konfigurierte Adresse, ohne Zusaetze', () => {
+    setUrl('https://revolut.me/ikontos99');
+    expect(supportUrl()).toBe('https://revolut.me/ikontos99');
   });
 
-  it('laesst andere Anbieter auf ihrer eigenen Seite waehlen', () => {
-    setUrl('https://ko-fi.com/name');
-    const tiers = supportTiers();
-
-    expect(tiers).toHaveLength(3);
-    expect(new Set(tiers.map((tier) => tier.href))).toEqual(new Set(['https://ko-fi.com/name']));
-  });
-
-  it('liefert aufsteigende Betraege mit Beschriftung', () => {
-    setUrl('https://revolut.me/name');
-    const tiers = supportTiers();
-
-    expect(tiers.map((tier) => tier.amount)).toEqual([3, 7, 15]);
-    for (const tier of tiers) {
-      expect(tier.label.length).toBeGreaterThan(0);
-      expect(tier.note.length).toBeGreaterThan(0);
-    }
+  it('haengt keinen Betrag an den Pfad', () => {
+    setUrl('https://revolut.me/ikontos99');
+    expect(supportUrl()).not.toMatch(/eur$/i);
   });
 });

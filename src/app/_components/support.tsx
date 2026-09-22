@@ -1,23 +1,22 @@
-import { supportTiers, supportUrl } from '@/lib/support';
+import { supportUrl } from '@/lib/support';
 
 /**
- * Trinkgeld.
+ * Trinkgeld - ein Knopf, direkt zum Zahlungslink.
  *
- * Die Wortwahl ist keine Kosmetik, sondern der Unterschied zwischen einer
- * freiwilligen Zuwendung und einem Verkauf. Sobald ein Betrag an eine konkrete
- * Leistung gekoppelt ist - Freischaltung, Vorrang, Extras - ist es Entgelt,
- * mit allem was daran haengt. Deshalb halten wir hier drei Regeln ein:
+ * Bewusst ohne Betragsstufen. Vorschlaege wie "3 EUR / 7 EUR / 15 EUR" sehen
+ * nach Preisliste aus, und genau dieser Eindruck macht aus einer freiwilligen
+ * Zuwendung ein Entgelt. Wie viel es ist, entscheidet man drueben selbst.
  *
+ * Zwei weitere Regeln, die diese Komponente einhaelt:
  *  1. Keine Gegenleistung. Kein Badge, keine Extras, keine Prioritaet.
  *  2. Niemals im Overlay. Was in OBS liegt, geht auf den Stream.
- *  3. Faellt vollstaendig weg, wenn SUPPORT_URL nicht gesetzt ist.
+ * Ohne SUPPORT_URL faellt sie rueckstandslos weg.
  */
 
 const LINK_PROPS = { target: '_blank', rel: 'noopener noreferrer' } as const;
 
 export function SupportCard({ compact = false }: { compact?: boolean }) {
   const base = supportUrl();
-  const tiers = supportTiers();
   if (!base) return null;
 
   return (
@@ -26,7 +25,7 @@ export function SupportCard({ compact = false }: { compact?: boolean }) {
       style={{
         padding: compact ? '1.05rem 1.15rem' : 'clamp(1.25rem, 1rem + 1.5vw, 2rem)',
         display: 'grid',
-        gap: '0.9rem',
+        gap: '0.85rem',
       }}
     >
       <div>
@@ -49,27 +48,13 @@ export function SupportCard({ compact = false }: { compact?: boolean }) {
         >
           Genau wie im Lokal: freiwillig, hinterher, und nur wenn es dir gefallen hat.
           SongPilot läuft vollständig ohne – ein Trinkgeld schaltet nichts frei und
-          ändert für dich gar nichts. Es landet direkt bei mir und deckt Betrieb und
-          Weiterentwicklung.
+          ändert für dich gar nichts.
         </p>
       </div>
 
-      {/* Eine Kachel je Stufe statt Knopf plus separater Erklaerliste: der
-          Betrag stand sonst zweimal da, einmal im Knopf und einmal darunter. */}
-      <div className="support-grid">
-        {tiers.map((tier, index) => (
-          <a key={tier.amount} className="support-tier" href={tier.href} {...LINK_PROPS}>
-            <span className="support-tier__amount">{tier.amount} €</span>
-            <span className="support-tier__label">{tier.label}</span>
-            <span className="support-tier__note">{tier.note}</span>
-            {index === 1 && <span className="support-tier__mark" aria-hidden />}
-          </a>
-        ))}
-      </div>
-
       <div>
-        <a className="btn btn--ghost btn--tiny" href={base} {...LINK_PROPS}>
-          Anderer Betrag
+        <a className="btn btn--primary" href={base} {...LINK_PROPS}>
+          Trinkgeld geben
         </a>
       </div>
 
