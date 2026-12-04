@@ -38,16 +38,24 @@ vi.mock('@/lib/db/misc', () => ({
 
 const queue = {
   pending: [] as Record<string, unknown>[],
+  /** Was der Player-Abgleich als laufenden Stand liefert. */
   nowPlaying: null as Record<string, unknown> | null,
   removedItemIds: [] as string[][],
+  syncs: 0,
 };
 
 vi.mock('@/lib/db/queue', () => ({
   listPending: vi.fn(async () => queue.pending),
-  readNowPlaying: vi.fn(async () => queue.nowPlaying),
   removeQueuedItems: vi.fn(async (_channelId: string, ids: string[]) => {
     queue.removedItemIds.push([...ids]);
     return ids.length;
+  }),
+}));
+
+vi.mock('@/lib/player/sync', () => ({
+  syncChannel: vi.fn(async () => {
+    queue.syncs += 1;
+    return { snapshot: queue.nowPlaying, playingItem: null, fromCache: false };
   }),
 }));
 
@@ -131,6 +139,7 @@ beforeEach(() => {
   queue.pending = [];
   queue.nowPlaying = null;
   queue.removedItemIds = [];
+  queue.syncs = 0;
   spotify.track = null;
   spotify.artists = [];
   spotify.artistById = null;
@@ -232,6 +241,39 @@ describe('Song sperren', () => {
     expect(db.added).toEqual([]);
   });
 
+  it('fragt fuer "den laufenden Song" den Player, statt einem alten Stand zu trauen', async () => {
+    // Ohne offenes Overlay kann der gespeicherte Stand beliebig alt sein -
+    // gesperrt wuerde dann ein Song, der vor einer halben Stunde lief.
+    queue.nowPlaying = {
+      item_type: 'track',
+      track_id: 'T1',
+      track_name: 'Deepthroat',
+      artist_names: 'CupcakKe',
+      error_code: null,
+    };
+    spotify.track = track();
+
+    await blockByInput(channel, { kind: 'track', value: '' });
+
+    expect(queue.syncs).toBe(1);
+  });
+
+  it('sperrt nicht den zuletzt bekannten Song, wenn der Player-Stand unsicher ist', async () => {
+    // Bei einer Stoerung haengt am Stand noch der alte Titel - mit Fehlercode.
+    queue.nowPlaying = {
+      item_type: 'track',
+      track_id: 'T-alt',
+      track_name: 'Alter Song',
+      artist_names: 'Irgendwer',
+      error_code: 'http_502',
+    };
+
+    const result = await blockByInput(channel, { kind: 'track', value: '' });
+
+    expect(result).toEqual({ status: 'nothing_playing' });
+    expect(db.added).toEqual([]);
+  });
+
   it('haelt einen Podcast nicht fuer einen Song', async () => {
     queue.nowPlaying = { item_type: 'episode', track_id: null, track_name: 'Folge 12', artist_names: 'Podcast' };
 
@@ -297,6 +339,16 @@ describe('Interpret sperren', () => {
       { kind: 'artist', value: '3BmGtnKgCSGYIUhmivXKWX', label: 'CupcakKe' },
     ]);
     expect(search.queries).toEqual([]);
+  });
+
+  it('speichert ohne Spotify keinen Link als Interpretennamen', async () => {
+    const result = await blockByInput(offline, {
+      kind: 'artist',
+      value: 'https://open.spotify.com/artist/3BmGtnKgCSGYIUhmivXKWX',
+    });
+
+    expect(result).toEqual({ status: 'no_spotify' });
+    expect(db.added).toEqual([]);
   });
 
   it('sperrt mit "artist" ohne Wert den ersten Interpreten des laufenden Songs', async () => {

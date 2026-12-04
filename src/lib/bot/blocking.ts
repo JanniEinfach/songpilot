@@ -13,8 +13,9 @@ import {
 } from '@/lib/bot/block-rules';
 import { resolveTrack } from '@/lib/bot/resolve';
 import { addBlock, loadBlockEntries, removeBlocksByIds, type BlockEntryRow } from '@/lib/db/misc';
-import { listPending, readNowPlaying, removeQueuedItems } from '@/lib/db/queue';
-import type { BlockKind, ChannelRow } from '@/lib/db/types';
+import { listPending, removeQueuedItems } from '@/lib/db/queue';
+import type { BlockKind, ChannelRow, NowPlayingRow } from '@/lib/db/types';
+import { syncChannel } from '@/lib/player/sync';
 import { getArtist, getTrack, searchArtists, type SpotifyTrack } from '@/lib/spotify/api';
 import { errorMessage, log } from '@/lib/util/log';
 import { normalizeForCompare } from '@/lib/util/misc';
@@ -63,6 +64,26 @@ export function parseSpotifyArtistId(input: string): string | null {
 
 function hasSpotify(channel: ChannelRow): boolean {
   return Boolean(channel.spotify_refresh_token_enc);
+}
+
+/**
+ * Der Song, der JETZT laeuft - oder `null`, wenn das nicht sicher feststeht.
+ *
+ * Bewusst ueber den Player-Abgleich und nicht nur aus dem gespeicherten Stand:
+ * der kann beliebig alt sein, wenn gerade kein Overlay offen ist. `!srblock
+ * song` wuerde dann einen Song sperren, der vor einer halben Stunde lief. Der
+ * Abgleich liefert einen Stand, der hoechstens ein paar Sekunden alt ist.
+ *
+ * Meldet der Abgleich einen Fehler, gilt: nichts laeuft. Lieber die Auskunft
+ * "sag mir den Namen" als eine Sperre auf den falschen Song.
+ */
+async function readCurrentTrack(channel: ChannelRow): Promise<NowPlayingRow | null> {
+  const { snapshot } = await syncChannel(channel);
+
+  if (!snapshot || snapshot.error_code) return null;
+  if (snapshot.item_type !== 'track' || !snapshot.track_name) return null;
+
+  return snapshot;
 }
 
 // ---------------------------------------------------------------------------
@@ -122,8 +143,8 @@ async function storeTrackBlock(channel: ChannelRow, track: SpotifyTrack): Promis
 
 /** Der Song, der gerade laeuft - auch wenn er nicht aus der Queue stammt. */
 async function blockCurrentTrack(channel: ChannelRow): Promise<BlockResult> {
-  const playing = await readNowPlaying(channel.id);
-  if (!playing?.track_name || playing.item_type !== 'track') return { status: 'nothing_playing' };
+  const playing = await readCurrentTrack(channel);
+  if (!playing?.track_name) return { status: 'nothing_playing' };
 
   if (playing.track_id && hasSpotify(channel)) {
     const fetched = await getTrack(channel, playing.track_id);
@@ -174,8 +195,8 @@ async function storeArtistBlock(
 }
 
 async function blockCurrentArtist(channel: ChannelRow): Promise<BlockResult> {
-  const playing = await readNowPlaying(channel.id);
-  if (!playing?.track_name || playing.item_type !== 'track') return { status: 'nothing_playing' };
+  const playing = await readCurrentTrack(channel);
+  if (!playing?.track_name) return { status: 'nothing_playing' };
 
   if (playing.track_id && hasSpotify(channel)) {
     const fetched = await getTrack(channel, playing.track_id);
@@ -192,13 +213,18 @@ async function blockCurrentArtist(channel: ChannelRow): Promise<BlockResult> {
 }
 
 async function blockArtistByName(channel: ChannelRow, query: string): Promise<BlockResult> {
-  if (!hasSpotify(channel)) return storeArtistBlock(channel, { id: null, name: query });
-
   const linkedId = parseSpotifyArtistId(query);
   if (linkedId) {
+    // Ein Link laesst sich nur mit Spotify in einen Namen uebersetzen. Ohne
+    // Verbindung den Link selbst als "Namen" zu speichern waere ein Eintrag,
+    // der nie greift.
+    if (!hasSpotify(channel)) return { status: 'no_spotify' };
+
     const fetched = await getArtist(channel, linkedId);
     return fetched.ok ? storeArtistBlock(channel, fetched.value) : { status: 'not_found', query };
   }
+
+  if (!hasSpotify(channel)) return storeArtistBlock(channel, { id: null, name: query });
 
   const found = await searchArtists(channel, query);
   const candidates = found.ok ? found.value : [];

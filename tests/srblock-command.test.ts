@@ -47,12 +47,16 @@ const queue = { pending: [] as Record<string, unknown>[], removed: [] as string[
 
 vi.mock('@/lib/db/queue', () => ({
   listPending: vi.fn(async () => queue.pending),
-  readNowPlaying: vi.fn(async () => null),
   removeQueuedItems: vi.fn(async (_channelId: string, ids: string[]) => {
     queue.removed.push(...ids);
     return ids.length;
   }),
   clearQueue: vi.fn(async () => 0),
+}));
+
+// Es laeuft nichts: der Player-Abgleich liefert keinen Stand.
+vi.mock('@/lib/player/sync', () => ({
+  syncChannel: vi.fn(async () => ({ snapshot: null, playingItem: null, fromCache: false })),
 }));
 
 const catalog = new Map<string, SpotifyTrack>();
