@@ -262,3 +262,4 @@ Schnittpunkt genau ein Endpunkt.
 | Aus der Spotify-Queue kann nichts entfernt werden | API-Lücke | Modus `managed` gibt nur einen Song nach vorne |
 | Cron auf Vercel Hobby nur täglich | Plan-Limit | Overlay treibt den Sync; alternativ externer Aufruf |
 | Follower-Only-Modus prüft nicht wirklich Follower | Chat-Badges enthalten keinen Follower-Status | `follower` verhält sich wie `viewer`; für echte Prüfung wäre ein weiterer Scope nötig |
+| Funktionen laufen in genau einer Region | Vercel-Hobby-Tarif | Region in `vercel.json` passend zur Datenbank wählen, siehe DEPLOY.md |

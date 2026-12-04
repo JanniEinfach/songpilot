@@ -43,6 +43,57 @@ https://<domain>/api/health
 
 Zeigt pro Variable nur `true`/`false` – keine Werte.
 
+### Region: Funktionen neben die Datenbank stellen
+
+Vercel führt Funktionen standardmäßig in **Washington (`iad1`)** aus – egal, wo
+deine Besucher sitzen und wo die Datenbank steht. Liegt das Supabase-Projekt in
+Europa, überquert dann **jede einzelne Datenbankabfrage den Atlantik** – hin
+und zurück. Ein Songwunsch macht ein gutes Dutzend Abfragen, das Overlay
+mehrere alle zwei Sekunden.
+
+Gemessen an dieser Instanz von außen, bevor die Region gesetzt war (Median
+aus je 15 Aufrufen):
+
+| Aufruf | Antwort nach |
+|--------|--------------|
+| Endpunkt ohne Datenbank | 190 ms |
+| Endpunkt mit **einer** Abfrage | 301 ms |
+| Seite ohne Datenbank (mit Middleware) | 220 ms |
+| Selbsttest, **zwei** Abfragen (mit Middleware) | 455 ms |
+
+Beide Vergleiche ergeben dasselbe: rund **110 ms je Abfrage**. Das passt zur
+Strecke Washington–Mitteleuropa und zurück. Dazu kommen die 190 ms, die schon
+ein leerer Aufruf braucht, weil er von Europa aus erst nach Washington muss.
+
+`vercel.json` legt die Region deshalb fest:
+
+```json
+{ "regions": ["fra1"] }
+```
+
+`fra1` ist Frankfurt und passt zu einem Supabase-Projekt in `eu-central-1`.
+**Steht deine Datenbank woanders, trag die passende Region ein** – sonst
+verschiebst du das Problem nur. Gängige Paare:
+
+| Supabase-Region | Vercel-Region |
+|-----------------|---------------|
+| `eu-central-1` (Frankfurt) | `fra1` |
+| `eu-west-1` (Irland) | `dub1` |
+| `eu-west-2` (London) | `lhr1` |
+| `eu-west-3` (Paris) | `cdg1` |
+| `us-east-1` (Virginia) | `iad1` |
+| `us-west-1` (Kalifornien) | `sfo1` |
+
+Ob es passt, sagt der Selbsttest:
+
+```json
+{ "region": "fra1", "database": { "latencyMs": 14 } }
+```
+
+`latencyMs` ist die Dauer einer einfachen Abfrage, gemessen von der Funktion
+aus. Niedrig zweistellig heißt: gleiche Region. Um die hundert oder mehr
+heißt: falsche Region. Der Hobby-Tarif erlaubt genau eine Region, das genügt.
+
 ---
 
 ## 3. Redirect-URLs nachtragen
@@ -223,6 +274,8 @@ IRC-Worker verwenden.
 ## 9. Nach dem Deploy: Checkliste
 
 - [ ] `/api/health` meldet `ok: true`
+- [ ] `/api/health` zeigt bei `database.latencyMs` einen niedrigen zweistelligen Wert
+      (sonst passt die Region in `vercel.json` nicht zur Datenbank)
 - [ ] `/login` funktioniert, Dashboard lädt
 - [ ] Dashboard: EventSub „aktiv“, Spotify verbunden, Tarif „premium“
 - [ ] `!sr <song>` im eigenen Chat wird beantwortet
