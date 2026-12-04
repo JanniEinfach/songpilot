@@ -8,11 +8,33 @@ import { dispatchMessage } from '@/lib/bot/router';
 import { findChannelByTwitchUserId, getSettings, updateChannel } from '@/lib/db/channels';
 import { endCoop, findCoopSession } from '@/lib/db/coop';
 import { clearQueue } from '@/lib/db/queue';
+import type { ChannelRow } from '@/lib/db/types';
 import { rotatePlaylistForStream } from '@/lib/player/playlist';
 import { replyInChat } from '@/lib/twitch/chat';
 import { resolveRedemption } from '@/lib/twitch/helix';
 import { getChannelTwitchToken } from '@/lib/twitch/tokens';
 import { errorMessage, log } from '@/lib/util/log';
+import type { Result } from '@/lib/util/result';
+
+/**
+ * Ein Kanal, dessen Abfrage bereits laeuft.
+ *
+ * Der Webhook startet sie, waehrend er noch prueft, ob das Ereignis eine
+ * Wiederholung ist - beides gleichzeitig statt nacheinander. Mit `settle`
+ * verpackt, weil das Ergebnis bei einer Wiederholung nie abgeholt wird.
+ */
+export type PreloadedChannel = Promise<Result<ChannelRow | null, unknown>>;
+
+async function channelFor(
+  broadcasterUserId: string,
+  preloaded?: PreloadedChannel,
+): Promise<ChannelRow | null> {
+  if (!preloaded) return findChannelByTwitchUserId(broadcasterUserId);
+
+  const loaded = await preloaded;
+  if (!loaded.ok) throw loaded.error;
+  return loaded.value;
+}
 
 // ---------------------------------------------------------------------------
 // channel.chat.message
@@ -30,8 +52,11 @@ export type ChatMessageEvent = {
   channel_points_custom_reward_id?: string | null;
 };
 
-export async function handleChatMessage(event: ChatMessageEvent): Promise<void> {
-  const channel = await findChannelByTwitchUserId(event.broadcaster_user_id);
+export async function handleChatMessage(
+  event: ChatMessageEvent,
+  preloaded?: PreloadedChannel,
+): Promise<void> {
+  const channel = await channelFor(event.broadcaster_user_id, preloaded);
   if (!channel) return;
 
   const settings = await getSettings(channel.id);
@@ -78,8 +103,11 @@ export type RedemptionEvent = {
  * Cooldown sowie Pro-Nutzer-Limit - dafuer hat der Zuschauer bezahlt.
  * Klappt es nicht, werden die Punkte per CANCELED zurueckgegeben.
  */
-export async function handleRedemption(event: RedemptionEvent): Promise<void> {
-  const channel = await findChannelByTwitchUserId(event.broadcaster_user_id);
+export async function handleRedemption(
+  event: RedemptionEvent,
+  preloaded?: PreloadedChannel,
+): Promise<void> {
+  const channel = await channelFor(event.broadcaster_user_id, preloaded);
   if (!channel) return;
 
   const settings = await getSettings(channel.id);
@@ -163,8 +191,9 @@ export async function handleRedemption(event: RedemptionEvent): Promise<void> {
 export async function handleStreamStatus(
   broadcasterUserId: string,
   live: boolean,
+  preloaded?: PreloadedChannel,
 ): Promise<void> {
-  const channel = await findChannelByTwitchUserId(broadcasterUserId);
+  const channel = await channelFor(broadcasterUserId, preloaded);
   if (!channel) return;
 
   // Vor dem Schreiben festhalten: nur so laesst sich ein echter Streamstart

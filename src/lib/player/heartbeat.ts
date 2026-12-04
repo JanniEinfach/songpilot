@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { findChannelByTwitchUserId, getSettings } from '@/lib/db/channels';
+import { findChannelByTwitchUserId } from '@/lib/db/channels';
 import { syncChannel } from '@/lib/player/sync';
 import { errorMessage, log } from '@/lib/util/log';
 
@@ -74,8 +74,10 @@ export async function beat(broadcasterUserId: string): Promise<void> {
     const channel = await findChannelByTwitchUserId(broadcasterUserId);
     if (!channel?.spotify_refresh_token_enc) return;
 
-    const settings = await getSettings(channel.id);
-    await syncChannel(channel, { settings });
+    // Die Einstellungen holt syncChannel selbst - und nur, wenn es wirklich
+    // abgleicht. Meist liefert es aus dem Zwischenspeicher, dann waere die
+    // Abfrage hier umsonst gewesen.
+    await syncChannel(channel);
   } catch (error) {
     log.debug('player.heartbeat.failed', {
       broadcasterUserId,

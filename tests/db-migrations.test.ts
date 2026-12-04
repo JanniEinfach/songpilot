@@ -915,3 +915,134 @@ describe('Abgeschaltete Requests halten die Queue nicht an', () => {
     expect(await dueIds()).not.toContain(channelId2);
   });
 });
+
+/**
+ * Annahmen, auf die sich zwei Abfragen im Anwendungscode verlassen.
+ *
+ * Beide laufen dort ueber supabase-js und lassen sich hier nicht woertlich
+ * ausfuehren. Geprueft wird deshalb das SQL, das dahintersteht - gegen echtes
+ * Postgres, weil es um dessen Sortierung und dessen Bedingungen geht.
+ */
+describe('Abfragen des Player-Abgleichs und der Sperrliste', () => {
+  let channelId3: string;
+
+  beforeAll(async () => {
+    const created = await db.query<{ id: string }>(
+      `insert into channels (twitch_user_id, twitch_login, twitch_display_name, overlay_token)
+       values ('7002', 'abgleich', 'Abgleich', 'tok_abgleich') returning id`,
+    );
+    channelId3 = created.rows[0]!.id;
+    await db.query('insert into channel_settings (channel_id) values ($1)', [channelId3]);
+  });
+
+  async function insertItem(track: string, status: string, priority: number, sort: number) {
+    const result = await db.query<{ id: string }>(
+      `insert into queue_items (channel_id, track_id, track_uri, track_name, artist_names,
+                                duration_ms, source, status, sort_order, priority, pushed_at)
+       values ($1, $2, $3, $4, 'Interpret', 200000, 'chat', $5, $6, $7,
+               case when $5 = 'pushed' then now() else null end)
+       returning id`,
+      [channelId3, track, `spotify:track:${track}`, track, status, sort, priority],
+    );
+    return result.rows[0]!.id;
+  }
+
+  /** Dasselbe wie readHandoverState in src/lib/db/queue.ts. */
+  async function handover() {
+    const result = await db.query<{ track_id: string; status: string }>(
+      `select track_id, status from queue_items
+       where channel_id = $1 and status in ('queued', 'pushed')
+       order by status asc, priority desc, sort_order asc
+       limit 2`,
+      [channelId3],
+    );
+    return result.rows;
+  }
+
+  it('liefert den uebergebenen Song zuerst - auch hinter vorgezogenen Wuenschen', async () => {
+    // Der uebergebene Song hat die niedrigste Prioritaet und die hoechste
+    // Sortierzahl. Nach Prioritaet sortiert staende er ganz hinten und fiele
+    // aus dem Limit - dann saehe der Abgleich "nichts uebergeben" und schoebe
+    // einen zweiten Song zu Spotify.
+    await db.query('delete from queue_items where channel_id = $1', [channelId3]);
+    await insertItem('vorgezogen-1', 'queued', 10, 1);
+    await insertItem('vorgezogen-2', 'queued', 10, 2);
+    await insertItem('vorgezogen-3', 'queued', 5, 3);
+    await insertItem('bei-spotify', 'pushed', 0, 99);
+
+    const rows = await handover();
+
+    expect(rows[0]).toEqual({ track_id: 'bei-spotify', status: 'pushed' });
+    expect(rows[1]).toEqual({ track_id: 'vorgezogen-1', status: 'queued' });
+  });
+
+  it('zeigt ohne uebergebenen Song, ob etwas wartet', async () => {
+    await db.query('delete from queue_items where channel_id = $1', [channelId3]);
+    expect(await handover()).toEqual([]);
+
+    await insertItem('wartet', 'queued', 0, 1);
+    expect(await handover()).toEqual([{ track_id: 'wartet', status: 'queued' }]);
+  });
+
+  it('beachtet abgeschlossene Eintraege nicht', async () => {
+    await db.query('delete from queue_items where channel_id = $1', [channelId3]);
+    await insertItem('lief', 'played', 0, 1);
+    await insertItem('laeuft', 'playing', 0, 2);
+    await insertItem('entfernt', 'removed', 0, 3);
+
+    expect(await handover()).toEqual([]);
+  });
+
+  it('nimmt beim Aufraeumen nach einer Sperre nur wartende Wuensche heraus', async () => {
+    // Dasselbe wie removeQueuedItems: die Bedingung auf 'queued' steht im
+    // UPDATE. Ein bereits uebergebener Song darf nicht als entfernt gelten -
+    // er spielt trotzdem, und die Buchhaltung wuerde luegen.
+    await db.query('delete from queue_items where channel_id = $1', [channelId3]);
+    const queued = await insertItem('gesperrt', 'queued', 0, 1);
+    const pushed = await insertItem('gesperrt', 'pushed', 0, 2);
+    const other = await insertItem('anderer', 'queued', 0, 3);
+
+    const removed = await db.query<{ id: string }>(
+      `update queue_items
+       set status = 'removed', removed_at = now(), finished_at = now(), removed_reason = 'blocked'
+       where channel_id = $1 and status = 'queued' and id = any($2::uuid[])
+       returning id`,
+      [channelId3, [queued, pushed]],
+    );
+
+    expect(removed.rows.map((row) => row.id)).toEqual([queued]);
+
+    const after = await db.query<{ id: string; status: string; removed_reason: string | null }>(
+      'select id, status, removed_reason from queue_items where channel_id = $1 order by sort_order',
+      [channelId3],
+    );
+    expect(after.rows).toEqual([
+      { id: queued, status: 'removed', removed_reason: 'blocked' },
+      { id: pushed, status: 'pushed', removed_reason: null },
+      { id: other, status: 'queued', removed_reason: null },
+    ]);
+  });
+
+  it('nimmt Song- und Interpreten-Schluessel in die Sperrliste auf, ohne sie zu doppeln', async () => {
+    // Neue Sperren speichern Titel und Interpret statt einer Spotify-ID
+    // ("song:titel|interpret"). Dieselbe Sperre ein zweites Mal anzulegen darf
+    // weder scheitern noch eine zweite Zeile erzeugen.
+    const insert = `insert into blocklist (channel_id, kind, value, label)
+                    values ($1, $2, $3, $4)
+                    on conflict (channel_id, kind, value) do update set label = excluded.label`;
+
+    await db.query(insert, [channelId3, 'track', 'song:deepthroat|cupcakke', 'Deepthroat – CupcakKe']);
+    await db.query(insert, [channelId3, 'track', 'song:deepthroat|cupcakke', 'Deepthroat – CupcakKe']);
+    await db.query(insert, [channelId3, 'artist', 'artist:tyler the creator', 'Tyler, The Creator']);
+
+    const rows = await db.query<{ kind: string; value: string }>(
+      'select kind, value from blocklist where channel_id = $1 order by kind, value',
+      [channelId3],
+    );
+
+    expect(rows.rows).toEqual([
+      { kind: 'artist', value: 'artist:tyler the creator' },
+      { kind: 'track', value: 'song:deepthroat|cupcakke' },
+    ]);
+  });
+});

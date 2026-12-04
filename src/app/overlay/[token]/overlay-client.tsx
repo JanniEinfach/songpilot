@@ -3,6 +3,12 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { OverlayOptions } from '@/lib/overlay/options';
+import {
+  elapsedNow,
+  nextPollDelay,
+  POLL_TIMEOUT_MS,
+  type PollResult,
+} from '@/lib/overlay/polling';
 import type { PublicState, PublicTrack } from '@/lib/player/state';
 
 import './overlay.css';
@@ -92,20 +98,43 @@ export default function OverlayClient({ token, options, initialState }: Props) {
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | undefined;
+    let failures = 0;
 
     const load = async () => {
+      // Jeder Abruf bekommt eine Frist. Ohne sie konnte ein einziger
+      // haengender Abruf die Schleife fuer immer anhalten: `finally` lief nie,
+      // der naechste Abruf wurde nie geplant, und das Overlay zeigte bis zum
+      // Neuladen der Quelle den alten Song - mitten im Stream.
+      const current = new AbortController();
+      controller = current;
+      const deadline = setTimeout(() => current.abort(), POLL_TIMEOUT_MS);
+
+      let result: PollResult = { kind: 'network' };
+
       try {
         const response = await fetch(`/api/overlay/${encodeURIComponent(token)}/state`, {
           cache: 'no-store',
+          signal: current.signal,
         });
+
         if (response.ok) {
           const state = (await response.json()) as PublicState;
           if (!cancelled) setSnapshot({ state, receivedAt: Date.now() });
+          result = { kind: 'ok' };
+        } else {
+          result = { kind: 'http', status: response.status };
         }
       } catch {
-        // Netzwerkaussetzer: letzten Zustand weiter anzeigen.
+        // Netzwerkaussetzer oder Frist abgelaufen: letzten Zustand weiter
+        // anzeigen.
+        result = { kind: 'network' };
       } finally {
-        if (!cancelled) timer = setTimeout(load, options.refreshMs);
+        clearTimeout(deadline);
+        failures = result.kind === 'ok' ? 0 : failures + 1;
+        // Bei Fehlern laenger warten, bei unbekanntem Token deutlich laenger
+        // (siehe nextPollDelay).
+        if (!cancelled) timer = setTimeout(load, nextPollDelay(options.refreshMs, result, failures));
       }
     };
 
@@ -114,6 +143,7 @@ export default function OverlayClient({ token, options, initialState }: Props) {
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
+      controller?.abort();
     };
   }, [token, options.refreshMs]);
 
@@ -127,11 +157,18 @@ export default function OverlayClient({ token, options, initialState }: Props) {
   const state = snapshot?.state ?? null;
   const current = state?.current ?? null;
 
-  const elapsedMs = (() => {
-    if (!state || !snapshot || !current) return 0;
-    const drift = state.isPlaying ? Date.now() - snapshot.receivedAt : 0;
-    return Math.min(current.durationMs, state.progressMs + drift);
-  })();
+  const elapsedMs =
+    state && snapshot && current
+      ? elapsedNow({
+          progressMs: state.progressMs,
+          durationMs: current.durationMs,
+          isPlaying: state.isPlaying,
+          // Aeltere Antworten kennen das Feld nicht - etwa der serverseitig
+          // vorgerenderte Stand einer noch laufenden alten Instanz.
+          ageMs: state.ageMs ?? 0,
+          sinceReceivedMs: Date.now() - snapshot.receivedAt,
+        })
+      : 0;
 
   const progress = current && current.durationMs > 0 ? elapsedMs / current.durationMs : 0;
 

@@ -89,7 +89,7 @@ vi.mock('@/lib/bot/resolve', () => ({
   }),
 }));
 
-const { blockByInput, unblockByInput } = await import('@/lib/bot/blocking');
+const { blockByInput, parseSpotifyArtistId, unblockByInput } = await import('@/lib/bot/blocking');
 
 const channel = {
   id: 'kanal-1',
@@ -331,6 +331,34 @@ describe('Interpret sperren', () => {
 
     expect(queue.removedItemIds).toEqual([['q1', 'q3']]);
     expect(result).toMatchObject({ removed: 2 });
+  });
+});
+
+describe('parseSpotifyArtistId', () => {
+  const id = '3BmGtnKgCSGYIUhmivXKWX';
+
+  it('liest die ID aus Link und URI', () => {
+    expect(parseSpotifyArtistId(`https://open.spotify.com/artist/${id}`)).toBe(id);
+    expect(parseSpotifyArtistId(`https://open.spotify.com/intl-de/artist/${id}?si=abc123`)).toBe(id);
+    expect(parseSpotifyArtistId(`  spotify:artist:${id}  `)).toBe(id);
+  });
+
+  it('haelt Song-Links und Freitext nicht fuer Interpreten', () => {
+    expect(parseSpotifyArtistId(`https://open.spotify.com/track/${id}`)).toBeNull();
+    expect(parseSpotifyArtistId('artist cupcakke')).toBeNull();
+    expect(parseSpotifyArtistId('')).toBeNull();
+  });
+
+  it('akzeptiert nur Spotify selbst als Host', () => {
+    // Die ID landet in einem Aufruf an die Spotify-API - ein fremder Host darf
+    // sich hier nicht als Spotify-Link ausgeben koennen.
+    expect(parseSpotifyArtistId(`https://open.spotify.com.boese.example/artist/${id}`)).toBeNull();
+    expect(parseSpotifyArtistId(`https://boese.example/open.spotify.com/artist/${id}`)).toBeNull();
+  });
+
+  it('lehnt IDs in falscher Laenge ab', () => {
+    expect(parseSpotifyArtistId('https://open.spotify.com/artist/zukurz')).toBeNull();
+    expect(parseSpotifyArtistId(`spotify:artist:${id}XYZ`)).toBeNull();
   });
 });
 

@@ -103,12 +103,18 @@ Was dabei passiert:
 1. Snapshot aus `now_playing` lesen. Jünger als 3,5 s → direkt zurückgeben.
    **Dadurch entkoppelt die Overlay-Frequenz von der Spotify-Last:** zehn offene
    Overlays erzeugen nicht zehnmal so viele Spotify-Aufrufe.
-2. `GET /me/player` abrufen.
+2. `GET /me/player` abrufen – gleichzeitig mit dem Abgleich des Live-Status.
 3. Trackwechsel erkennen → `sp_advance()` schließt den alten Eintrag ab und hebt
    den übergebenen auf `playing`.
 4. Ist ein Eintrag `pushed`, läuft aber nicht und ist auch nicht mehr in
    `GET /me/player/queue`, hat der Streamer manuell weitergedrückt → `skipped`.
-5. Restlaufzeit ≤ `push_lead_seconds` (Standard 20 s) → nächsten Song übergeben.
+   Diese Nachfrage läuft **nicht bei jedem Abgleich**, sondern nur, wenn sich
+   seit der letzten Antwort etwas geändert haben kann: der Track hat gewechselt,
+   ein anderer Song wurde übergeben, oder eine Minute ist um
+   (`src/lib/player/queue-check.ts`).
+5. Liegt noch kein Song bei Spotify und wartet einer → übergeben. Spotify hat
+   damit immer genau einen Song im Voraus und spielt von selbst weiter, auch
+   wenn eine Weile niemand nachsieht.
 6. Snapshot schreiben.
 
 Antwortet Spotify mit `204` (kein aktives Gerät), wird der Push-Versuch gespart
@@ -167,18 +173,31 @@ dispatchMessage()          Prefix, Command-Alias, Mod-Rechte
         │
         ▼
 addRequest()               src/lib/bot/request.ts
-        ├─ 1 aktiv? Spotify verbunden? live?
-        ├─ 2 Mindestrolle erfüllt? Zuschauer gesperrt?
-        ├─ 3 Link parsen  oder  "Artist - Titel" → Feldsuche bei Spotify
-        ├─ 4 Länge, Explicit, Sperrlisten, Regionsverfügbarkeit
+        ├─ 1 aktiv? Spotify verbunden? live? Mindestrolle erfüllt?
+        ├─ 2 Sperrliste laden          ┐ gleichzeitig –
+        ├─ 3 Track bei Spotify finden  ┘ beide brauchen nichts voneinander
+        ├─ 4 Zuschauer gesperrt? Länge, Explicit, Sperrliste, Region
         ├─ 5 sp_enqueue()  ← alle Limits atomar
-        ├─ 6 optional: Archiv-Playlist
-        ├─ 7 Position 1 → sofort synchronisieren (Song startet direkt)
-        └─ 8 Antwort mit Position und geschätzter Wartezeit
+        └─ 6 Antwort mit Position und geschätzter Wartezeit
         │
         ▼
 replyInChat()              Helix, als Reply auf die Nachricht
+        │
+        ▼
+Nacharbeit                 erst jetzt, die Antwort ist schon draußen:
+        ├─ Position 1 → sofort synchronisieren (Song startet direkt)
+        └─ optional: Stream-Playlist
 ```
+
+Die Songsuche selbst (`src/lib/bot/resolve.ts`) teilen sich `!sr`, `!srblock`
+und `!srunblock` – damit `!srblock x` denselben Song sperrt, den `!sr x`
+einreihen würde.
+
+**Erst antworten, dann aufräumen.** Befehle melden Arbeit, die die Antwort nicht
+aufhalten soll, über `ctx.defer()` an. Der Router schickt zuerst die
+Chat-Antwort und wartet danach auf alles Angemeldete. Abgewartet wird es
+trotzdem – sonst friert die Laufzeitumgebung die Funktion ein, bevor es fertig
+ist.
 
 Derselbe Pfad wird von Channel-Points-Einlösungen (Priorität 10, Limits umgangen,
 Punkte werden bei Ablehnung zurückgegeben) und vom Dashboard benutzt – damit es

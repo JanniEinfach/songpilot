@@ -22,10 +22,18 @@ const FRIENDLY_ERRORS: Record<string, string> = {
  */
 export async function buildPublicState(
   channel: ChannelRow,
-  settings: SettingsRow,
+  /**
+   * Darf ein laufendes Versprechen sein: dann werden die Einstellungen neben
+   * dem Player-Stand geladen statt davor. Das Overlay ruft hier alle zwei
+   * Sekunden an - jede eingesparte Runde zaehlt dort mehrfach.
+   */
+  settingsInput: SettingsRow | Promise<SettingsRow>,
   queueLimit = 12,
 ): Promise<PublicState> {
-  const { snapshot } = await syncChannel(channel, { settings });
+  const [{ snapshot }, settings] = await Promise.all([
+    syncChannel(channel, { settings: settingsInput }),
+    settingsInput,
+  ]);
 
   const [pending, playingItem] = await Promise.all([
     listPending(channel.id, queueLimit),
@@ -34,11 +42,16 @@ export async function buildPublicState(
 
   const errorCode = snapshot?.error_code ?? null;
 
+  const now = Date.now();
+  const parsedFetchedAt = snapshot ? Date.parse(snapshot.fetched_at) : now;
+  const fetchedAt = Number.isFinite(parsedFetchedAt) ? parsedFetchedAt : now;
+
   return {
     channel: { name: channel.twitch_display_name, login: channel.twitch_login },
     enabled: settings.enabled,
     isPlaying: snapshot?.is_playing ?? false,
-    fetchedAt: snapshot ? Date.parse(snapshot.fetched_at) : Date.now(),
+    fetchedAt,
+    ageMs: Math.max(0, now - fetchedAt),
     progressMs: snapshot?.progress_ms ?? 0,
     current: currentFromSnapshot(snapshot, playingItem),
     // Der laufende Eintrag steht nicht mehr in `pending` - das hier ist also

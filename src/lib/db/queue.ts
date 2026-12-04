@@ -189,6 +189,39 @@ export async function findPushed(channelId: string): Promise<QueueItemRow | null
   return result.data ?? null;
 }
 
+/**
+ * Was der Player-Abgleich ueber die Uebergabe wissen muss, in EINER Abfrage:
+ * liegt gerade ein Song bei Spotify, und wartet dahinter noch etwas?
+ *
+ * Vorher waren das zwei Abfragen bei jedem Abgleich (findPushed und
+ * listPending) - bei offenem Overlay alle paar Sekunden.
+ *
+ * Der Kniff ist die Sortierung nach dem Status: 'pushed' steht alphabetisch
+ * vor 'queued'. So ist der uebergebene Eintrag sicher unter den ersten beiden
+ * Zeilen, egal wie viele dahinter warten oder welche Prioritaet sie haben.
+ */
+export async function readHandoverState(
+  channelId: string,
+): Promise<{ pushed: QueueItemRow | null; hasQueued: boolean }> {
+  const result = await db()
+    .from(QUEUE_TABLE)
+    .select('*')
+    .eq('channel_id', channelId)
+    .in('status', ['queued', 'pushed'])
+    .order('status', { ascending: true })
+    .order('priority', { ascending: false })
+    .order('sort_order', { ascending: true })
+    .limit(2)
+    .returns<QueueItemRow[]>();
+
+  const rows = unwrap(result, 'readHandoverState');
+
+  return {
+    pushed: rows.find((row) => row.status === 'pushed') ?? null,
+    hasQueued: rows.some((row) => row.status === 'queued'),
+  };
+}
+
 export async function findItem(channelId: string, itemId: string): Promise<QueueItemRow | null> {
   const result = await db()
     .from(QUEUE_TABLE)

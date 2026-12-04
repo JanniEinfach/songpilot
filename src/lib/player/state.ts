@@ -22,6 +22,16 @@ export type PublicState = {
   isPlaying: boolean;
   /** Serverzeit des Snapshots als Epoch-ms, damit der Client interpolieren kann. */
   fetchedAt: number;
+  /**
+   * Alter des Snapshots beim Ausliefern, in Millisekunden.
+   *
+   * `progressMs` gilt fuer den Moment `fetchedAt`, und der Stand wird bis zu
+   * dreieinhalb Sekunden aus dem Zwischenspeicher bedient. Mit `fetchedAt`
+   * allein kann ein Client das nicht ausgleichen - er muesste seine eigene Uhr
+   * gegen die des Servers halten. Dieser Wert ist Serveruhr gegen Serveruhr
+   * und damit unabhaengig davon, wie die Uhr im OBS-Rechner geht.
+   */
+  ageMs: number;
   progressMs: number;
   current: PublicTrack | null;
   queue: PublicTrack[];

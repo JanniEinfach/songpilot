@@ -34,8 +34,8 @@ export async function GET(
       });
     }
 
-    const settings = await getSettings(channel.id);
-    const payload = await buildPublicState(channel, settings);
+    // Einstellungen und Player-Stand gleichzeitig holen (siehe buildPublicState).
+    const payload = await buildPublicState(channel, getSettings(channel.id));
 
     return new Response(JSON.stringify(payload), { status: 200, headers: NO_STORE });
   } catch (error) {

@@ -1,6 +1,7 @@
 import { after, type NextRequest } from 'next/server';
 
 import { deriveEventSubSecret } from '@/lib/crypto';
+import { findChannelByTwitchUserId } from '@/lib/db/channels';
 import { claimEvent, setSubscriptionStatus } from '@/lib/db/misc';
 import { beat } from '@/lib/player/heartbeat';
 import { EVENTSUB_TYPES, looksLikeCommand } from '@/lib/twitch/config';
@@ -22,6 +23,7 @@ import {
   verifyEventSubSignature,
 } from '@/lib/twitch/verify';
 import { errorMessage, log } from '@/lib/util/log';
+import { settle } from '@/lib/util/result';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -165,6 +167,13 @@ export async function POST(request: NextRequest) {
       // Eine Outbox mit Wiederholung waere die saubere Loesung, waere hier
       // aber mehr Maschinerie als der Fehlerfall wert ist. Falls sich das
       // aendert, ist genau diese Stelle der Ansatzpunkt.
+      //
+      // Den Kanal schon laden, waehrend die Idempotenz geprueft wird: jedes
+      // der Ereignisse unten braucht ihn als Erstes, und so kostet beides
+      // zusammen eine Datenbankrunde statt zwei. Bei einer Wiederholung war
+      // die Abfrage umsonst - das ist der seltene Fall.
+      const channel = settle(findChannelByTwitchUserId(broadcasterId));
+
       if (messageId) {
         const fresh = await claimEvent(messageId);
         if (!fresh) return;
@@ -172,16 +181,16 @@ export async function POST(request: NextRequest) {
 
       switch (subscriptionType) {
         case EVENTSUB_TYPES.chatMessage:
-          await handleChatMessage(envelope.event as unknown as ChatMessageEvent);
+          await handleChatMessage(envelope.event as unknown as ChatMessageEvent, channel);
           break;
         case EVENTSUB_TYPES.channelPoints:
-          await handleRedemption(envelope.event as unknown as RedemptionEvent);
+          await handleRedemption(envelope.event as unknown as RedemptionEvent, channel);
           break;
         case EVENTSUB_TYPES.streamOnline:
-          await handleStreamStatus(broadcasterId, true);
+          await handleStreamStatus(broadcasterId, true, channel);
           break;
         case EVENTSUB_TYPES.streamOffline:
-          await handleStreamStatus(broadcasterId, false);
+          await handleStreamStatus(broadcasterId, false, channel);
           break;
         default:
           log.debug('eventsub.unhandled', { subscriptionType });

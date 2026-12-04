@@ -3,8 +3,7 @@ import 'server-only';
 import { getSettings, markSynced } from '@/lib/db/channels';
 import {
   advance,
-  findPushed,
-  listPending,
+  readHandoverState,
   readNowPlaying,
   setStatus,
   writeNowPlaying,
@@ -22,8 +21,22 @@ import {
 } from '@/lib/spotify/api';
 import { PLAYER_SNAPSHOT_TTL_MS } from '@/lib/spotify/config';
 import { pushNext } from '@/lib/player/push';
+import { queueCheckDue, rememberQueueCheck } from '@/lib/player/queue-check';
 import { refreshLiveStatus } from '@/lib/twitch/live';
 import { errorMessage, log } from '@/lib/util/log';
+
+/**
+ * So lange bekommt ein eben uebergebener Song Zeit, in Spotifys Queue
+ * aufzutauchen, bevor sein Fehlen dort etwas bedeutet.
+ */
+const PUSH_SETTLE_MS = 20_000;
+
+/**
+ * Ab diesem Alter gilt eine Uebergabe als verdaechtig alt. Die Datenbank gibt
+ * sie nach einer Stunde von sich aus auf (sp_claim_next) - dafuer muss die
+ * Funktion aber aufgerufen werden, auch wenn noch ein Song als uebergeben gilt.
+ */
+const PUSH_STALE_MS = 55 * 60_000;
 
 export type SyncOutcome = {
   snapshot: NowPlayingRow | null;
@@ -128,7 +141,15 @@ function isFresh(snapshot: NowPlayingRow | null): boolean {
  */
 export async function syncChannel(
   channel: ChannelRow,
-  options: { force?: boolean; settings?: SettingsRow } = {},
+  options: {
+    force?: boolean;
+    /**
+     * Einstellungen des Kanals, falls der Aufrufer sie schon hat - oder gerade
+     * laedt. Ein Versprechen wird nur abgewartet, wenn wirklich abgeglichen
+     * wird; liefert der Zwischenspeicher, bleibt es unberuehrt.
+     */
+    settings?: SettingsRow | Promise<SettingsRow>;
+  } = {},
 ): Promise<SyncOutcome> {
   const cached = await readNowPlaying(channel.id);
 
@@ -136,16 +157,16 @@ export async function syncChannel(
     return { snapshot: cached, playingItem: null, fromCache: true };
   }
 
-  const settings = options.settings ?? (await getSettings(channel.id));
-
   // Live-Status nebenbei abgleichen (hoechstens einmal pro Minute). Faellt er
   // aus, bleibt der bisherige Wert stehen - der Player-Sync darf daran nie
-  // scheitern.
-  try {
-    await refreshLiveStatus(channel);
-  } catch (error) {
-    log.debug('player.live.refresh.failed', { channelId: channel.id, error: errorMessage(error) });
-  }
+  // scheitern. Laeuft neben der Spotify-Abfrage her: beide wissen nichts
+  // voneinander, und nacheinander kostete es eine Netzwerkrunde mehr.
+  const liveRefreshed = refreshLiveStatus(channel).then(
+    () => undefined,
+    (error: unknown) => {
+      log.debug('player.live.refresh.failed', { channelId: channel.id, error: errorMessage(error) });
+    },
+  );
 
   if (!channel.spotify_refresh_token_enc) {
     const row = {
@@ -154,11 +175,15 @@ export async function syncChannel(
       error_code: 'not_connected',
       error_message: 'Spotify ist nicht verbunden.',
     };
-    await writeNowPlaying(row);
+    await Promise.all([writeNowPlaying(row), liveRefreshed]);
     return { snapshot: { ...(cached ?? emptySnapshot(channel.id)), ...row }, playingItem: null, fromCache: false };
   }
 
-  const playerResult = await getPlayerState(channel);
+  const [settings, playerResult] = await Promise.all([
+    options.settings ?? getSettings(channel.id),
+    getPlayerState(channel),
+    liveRefreshed,
+  ]);
 
   if (!playerResult.ok) {
     const error = playerResult.error;
@@ -202,18 +227,29 @@ export async function syncChannel(
   }
 
   // 3) Uebergebenen Song verifizieren: hat der Streamer ihn manuell weggeskippt?
-  const pushed = await findPushed(channel.id);
-  if (pushed && pushed.track_id !== currentTrackId) {
-    const pushedAgeMs = pushed.pushed_at ? Date.now() - Date.parse(pushed.pushed_at) : 0;
+  //
+  // Die Nachfrage bei Spotify laeuft nicht mehr bei jedem Abgleich, sondern
+  // nur, wenn sich seit der letzten Antwort etwas geaendert haben kann
+  // (siehe queue-check.ts).
+  const { pushed, hasQueued } = await readHandoverState(channel.id);
+  const pushedAgeMs = pushed?.pushed_at ? Date.now() - Date.parse(pushed.pushed_at) : 0;
+  let pushedVanished = false;
 
-    if (pushedAgeMs > 20_000) {
-      const queueResult = await getUserQueue(channel);
-      if (queueResult.ok) {
-        const stillQueued = queueResult.value.queue.some((track) => track.id === pushed.track_id);
-        if (!stillQueued) {
-          await setStatus(pushed.id, 'skipped', 'nicht mehr in der Spotify-Queue');
-          log.info('player.pushed.vanished', { channelId: channel.id, itemId: pushed.id });
-        }
+  if (
+    pushed &&
+    pushed.track_id !== currentTrackId &&
+    pushedAgeMs > PUSH_SETTLE_MS &&
+    queueCheckDue(channel.id, pushed.id, currentTrackId)
+  ) {
+    const queueResult = await getUserQueue(channel);
+    if (queueResult.ok) {
+      const stillQueued = queueResult.value.queue.some((track) => track.id === pushed.track_id);
+      if (stillQueued) {
+        rememberQueueCheck(channel.id, pushed.id, currentTrackId);
+      } else {
+        await setStatus(pushed.id, 'skipped', 'nicht mehr in der Spotify-Queue');
+        pushedVanished = true;
+        log.info('player.pushed.vanished', { channelId: channel.id, itemId: pushed.id });
       }
     }
   }
@@ -252,12 +288,20 @@ export async function syncChannel(
       snapshot.error_code = 'no_active_device';
       snapshot.error_message = 'Kein aktives Spotify-Geraet.';
     } else {
-      // pushNext gibt von sich aus nichts heraus, solange schon etwas
-      // uebergeben ist (sp_claim_next). Der Aufruf ist deshalb gefahrlos:
-      // es liegt immer hoechstens ein Song bei Spotify.
-      const pending = await listPending(channel.id, 1);
-      if (pending.length > 0) {
-        const outcome = await pushNext(channel, state?.device?.id ?? undefined);
+      // Liegt schon ein Song bei Spotify, gibt es nichts zu uebergeben - die
+      // Reservierung in der Datenbank (sp_claim_next) gaebe ohnehin nichts
+      // heraus. Frueher wurde sie trotzdem bei jedem Abgleich aufgerufen:
+      // eine Datenbankrunde fuer ein garantiertes "nichts zu tun". Dasselbe
+      // gilt, wenn gar nichts wartet.
+      //
+      // Ausnahme ist eine verdaechtig alte Uebergabe: die raeumt nur
+      // sp_claim_next selbst ab, also muss es dann aufgerufen werden - auch
+      // wenn dahinter nichts wartet.
+      const stalePush = pushed !== null && pushedAgeMs >= PUSH_STALE_MS;
+      const slotTaken = pushed !== null && !pushedVanished && !stalePush;
+
+      if (stalePush || (!slotTaken && hasQueued)) {
+        const outcome = await pushNext(channel, state.device?.id ?? undefined);
         if (outcome.reason === 'no_device') {
           snapshot.error_code = 'no_active_device';
           snapshot.error_message = 'Kein aktives Spotify-Geraet.';
@@ -277,8 +321,7 @@ export async function syncChannel(
     snapshot.requested_by_name = null;
   }
 
-  await writeNowPlaying(snapshot);
-  await markSynced(channel.id);
+  await Promise.all([writeNowPlaying(snapshot), markSynced(channel.id)]);
 
   const merged: NowPlayingRow = {
     ...emptySnapshot(channel.id),

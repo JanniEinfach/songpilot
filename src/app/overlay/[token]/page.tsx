@@ -44,8 +44,7 @@ export default async function OverlayPage({
   // zurueckkommt. Schlaegt es fehl, holt der Client den Zustand ohnehin nach.
   let initialState: PublicState | null = null;
   try {
-    const settings = await getSettings(channel.id);
-    initialState = await buildPublicState(channel, settings);
+    initialState = await buildPublicState(channel, getSettings(channel.id));
   } catch (error) {
     log.warn('overlay.initial_state.failed', {
       channelId: channel.id,
