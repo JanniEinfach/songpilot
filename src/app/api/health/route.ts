@@ -68,12 +68,16 @@ export async function GET(request: NextRequest) {
       env: Object.fromEntries(report.map((entry) => [entry.key, entry.ok])),
       missing,
       ...(bot ? { bot } : {}),
+      // Region, in der diese Funktion laeuft (auf Vercel z. B. "fra1"). Lokal
+      // gibt es die Variable nicht.
+      region: process.env.VERCEL_REGION ?? null,
       database: {
         reachable: database.reachable,
         schema: database.schema,
         functions: database.functions,
         code: database.code,
         detail: database.detail,
+        latencyMs: database.latencyMs,
       },
       urls: {
         app: appUrl(),

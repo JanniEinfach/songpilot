@@ -58,10 +58,17 @@ export async function checkDatabase(): Promise<DatabaseHealth> {
   }
 
   // sp_due_for_sync ist rein lesend und damit als Sonde gefahrlos.
+  //
+  // Gemessen wird hier und nicht bei der ersten Abfrage oben: die baut bei
+  // einer frisch gestarteten Instanz erst die Verbindung auf und waere damit
+  // um ein Vielfaches zu hoch. Die zweite laeuft ueber die offene Verbindung
+  // und zeigt, was eine Abfrage im Betrieb wirklich kostet.
+  const startedAt = performance.now();
   const rpcError = await probe(
     client.rpc('sp_due_for_sync', { p_limit: 1 }),
     'Zeitueberschreitung beim Funktionsaufruf.',
   );
+  const latencyMs = Math.round(performance.now() - startedAt);
 
   if (rpcError) {
     // Nicht jeder RPC-Fehler bedeutet "Funktion fehlt": ein Timeout oder ein
@@ -79,5 +86,5 @@ export async function checkDatabase(): Promise<DatabaseHealth> {
     });
   }
 
-  return healthResult('ok');
+  return healthResult('ok', { latencyMs });
 }

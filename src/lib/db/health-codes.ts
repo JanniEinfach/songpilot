@@ -23,6 +23,16 @@ export type DatabaseHealth = {
   /** Kurze, nicht sensible Erklaerung fuer den Menschen davor. */
   detail: string | null;
   code: DatabaseHealthCode;
+  /**
+   * Dauer einer einfachen Abfrage in Millisekunden, gemessen von der Funktion
+   * aus. `null`, wenn keine Abfrage durchkam.
+   *
+   * Der Wert zeigt vor allem eines: ob Funktion und Datenbank in derselben
+   * Region stehen. Einstellig bis niedrig zweistellig heisst ja; ab rund
+   * hundert liegt ein Ozean dazwischen - und ein Songwunsch macht ein gutes
+   * Dutzend solcher Abfragen.
+   */
+  latencyMs: number | null;
 };
 
 /**
@@ -66,6 +76,7 @@ export function healthResult(
     functions: code === 'ok',
     detail: DATABASE_HINTS[code],
     code,
+    latencyMs: null,
     ...overrides,
   };
 }

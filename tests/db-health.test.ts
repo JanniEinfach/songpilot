@@ -4,7 +4,27 @@ import {
   classifyDatabaseError,
   DATABASE_HINTS,
   describeProbeError,
+  healthResult,
 } from '@/lib/db/health-codes';
+
+describe('healthResult', () => {
+  it('nennt keine Laufzeit, solange keine Abfrage durchkam', () => {
+    // 0 waere eine Luege: es saehe aus wie eine sehr schnelle Datenbank.
+    expect(healthResult('unreachable').latencyMs).toBeNull();
+    expect(healthResult('schema_missing').latencyMs).toBeNull();
+    expect(healthResult('ok').latencyMs).toBeNull();
+  });
+
+  it('uebernimmt eine gemessene Laufzeit', () => {
+    expect(healthResult('ok', { latencyMs: 14 })).toMatchObject({
+      code: 'ok',
+      reachable: true,
+      schema: true,
+      functions: true,
+      latencyMs: 14,
+    });
+  });
+});
 
 describe('classifyDatabaseError', () => {
   it('erkennt fehlende Tabellen (Migrationen nicht eingespielt)', () => {
