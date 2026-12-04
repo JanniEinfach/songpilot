@@ -13,9 +13,9 @@ export const dynamic = 'force-dynamic';
 /**
  * Startet die Anmeldung des dedizierten Bot-Accounts.
  *
- * Nur der Betreiber der Instanz darf das. Der Bot schreibt im Namen ALLER
- * Kanaele, die ihn als Absender gewaehlt haben - wer ihn austauschen kann,
- * kann in fremden Chats schreiben. Deshalb ist das hier hart an
+ * Nur der Betreiber der Instanz darf das. Der Bot ist der einzige Absender in
+ * ALLEN Kanaelen der Instanz - wer ihn austauschen kann, kann in fremden
+ * Chats schreiben. Deshalb ist das hier hart an
  * OWNER_TWITCH_LOGIN gebunden und nicht etwa an "eingeloggt sein".
  *
  * Verwendet bewusst dieselbe Callback-URL wie der normale Login: eine zweite

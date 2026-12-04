@@ -144,8 +144,8 @@ export default async function DashboardPage({
   const isOwner = env.ownerTwitchLogin === channel.twitch_login.toLowerCase();
 
   // Der Bot gehoert der Instanz, nicht dem Kanal - nur der Betreiber sieht ihn.
-  // Ob ein Bot-Account existiert, muss JEDER Streamer sehen - davon haengt ab,
-  // ob er "Bot-Account" als Absender waehlen kann. Verwalten darf ihn nur der
+  // Ob ein Bot-Account existiert, muss JEDER Streamer sehen - ohne ihn
+  // antwortet SongPilot in seinem Chat gar nicht. Verwalten darf ihn nur der
   // Betreiber. Geladen wird bewusst die geheimnisfreie Sicht.
   const botAccount = await optional('bot-account', () => readBotAccountSummary(), null);
   const hasBotAccount = Boolean(botAccount) || Boolean(env.botTwitchRefreshToken);

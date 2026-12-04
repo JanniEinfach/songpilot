@@ -24,9 +24,9 @@ export type PushOutcome = {
  *
  * Warum nicht direkt bei jedem `!sr`? Weil Spotify keine Moeglichkeit bietet,
  * etwas aus der eigenen Queue zu entfernen oder umzusortieren. Wir halten die
- * Reihenfolge deshalb in unserer DB und geben immer nur genau einen Song
- * kurz vor Ende des laufenden Tracks weiter. So funktionieren remove, promote
- * und clearqueue wirklich - und nicht nur auf dem Papier.
+ * Reihenfolge deshalb in unserer DB und geben immer nur genau einen Song im
+ * Voraus weiter. So funktionieren remove, promote und clearqueue fuer alles
+ * dahinter wirklich - und nicht nur auf dem Papier.
  */
 export async function pushNext(
   channel: ChannelRow,

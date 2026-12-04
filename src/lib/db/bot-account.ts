@@ -6,8 +6,8 @@ import { db } from '@/lib/supabase';
  * Der dedizierte Bot-Account der Instanz.
  *
  * Genau eine Zeile, erzwungen durch die Tabelle selbst. Der Bot gehoert zur
- * Instanz und nicht zu einem Kanal: alle Streamer, die als Absender
- * "Bot-Account" waehlen, schreiben ueber denselben Twitch-Account.
+ * Instanz und nicht zu einem Kanal: in allen Kanaelen antwortet derselbe
+ * Twitch-Account, und einen anderen Absender gibt es nicht.
  */
 
 export type BotAccountRow = {

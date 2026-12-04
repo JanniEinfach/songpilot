@@ -7,9 +7,14 @@ export const TWITCH_HELIX_BASE = 'https://api.twitch.tv/helix';
  * Scopes, die der Streamer beim Login erteilt.
  *
  * user:read:chat            -> Chat per EventSub mitlesen (channel.chat.message)
- * user:write:chat           -> Antworten im eigenen Namen senden
+ * user:write:chat           -> Antworten im eigenen Namen senden. Der Code
+ *                              nutzt das nicht mehr, seit nur noch der Bot
+ *                              schreibt (siehe twitch/chat.ts)
  * user:bot / channel:bot    -> erlaubt zusaetzlich einen separaten Bot-Account
- * channel:read:redemptions  -> Channel-Points-Belohnungen als Song-Request
+ * channel:read:redemptions  -> Channel-Points-Einloesungen mitlesen. Zum
+ *                              Zurueckbuchen von Punkten reicht das NICHT -
+ *                              dafuer braeuchte es channel:manage:redemptions
+ *                              (siehe resolveRedemption in helix.ts)
  * moderator:read:chatters   -> nicht noetig, absichtlich weggelassen
  */
 export const TWITCH_STREAMER_SCOPES = [

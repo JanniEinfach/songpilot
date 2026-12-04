@@ -101,7 +101,11 @@ export type RedemptionEvent = {
  *
  * Der Wunsch bekommt Prioritaet 10 (vor normalen Chat-Requests) und umgeht
  * Cooldown sowie Pro-Nutzer-Limit - dafuer hat der Zuschauer bezahlt.
- * Klappt es nicht, werden die Punkte per CANCELED zurueckgegeben.
+ *
+ * Klappt es nicht, sollen die Punkte per CANCELED zurueckgehen. Das geschieht
+ * bisher NICHT: dafuer fehlt ein Recht, und Twitch erlaubt es nur fuer
+ * Belohnungen, die die App selbst angelegt hat (siehe unten und
+ * resolveRedemption).
  */
 export async function handleRedemption(
   event: RedemptionEvent,
