@@ -99,9 +99,9 @@ export function Flow() {
           <h3 style={{ fontSize: 'var(--step-1)' }}>Er läuft – im richtigen Moment</h3>
 
           <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--color-ink-3)', lineHeight: 1.6 }}>
-            SongPilot übergibt immer nur den <em>nächsten</em> Song an Spotify, kurz bevor der
-            laufende endet. Deshalb bleibt die Reihenfolge bis zuletzt änderbar: entfernen,
-            vorziehen, leeren – alles wirkt sofort.
+            SongPilot gibt immer nur den <em>nächsten</em> Song an Spotify weiter – der Rest der
+            Warteschlange bleibt bei SongPilot. Deshalb lässt sie sich jederzeit ändern:
+            entfernen, vorziehen, leeren – alles wirkt sofort.
           </p>
 
           <p

@@ -127,7 +127,14 @@ async function fetchChannels() {
   return next;
 }
 
-async function forwardCommand(login, tags, message) {
+/**
+ * @param nick Login des Absenders aus dem IRC-Prefix (`:nick!nick@...`).
+ *   Twitch schickt KEIN `login`-Tag mit; frueher wurde stattdessen der
+ *   Anzeigename kleingeschrieben. Der weicht bei vielen Accounts vom Login ab
+ *   (Sonderzeichen, asiatische Namen) - eine Zuschauer-Sperre ueber den Login
+ *   griff dann nicht.
+ */
+async function forwardCommand(login, tags, message, nick) {
   try {
     const response = await fetch(`${APP_URL}/api/bot/command`, {
       method: 'POST',
@@ -144,7 +151,7 @@ async function forwardCommand(login, tags, message) {
           'user-id': tags['user-id'] ?? '',
           'room-id': tags['room-id'] ?? '',
           'display-name': tags['display-name'] ?? '',
-          login: tags['login'] ?? (tags['display-name'] ?? '').toLowerCase(),
+          login: nick || tags['login'] || (tags['display-name'] ?? '').toLowerCase(),
           badges: tags.badges ?? '',
           mod: tags.mod ?? '0',
           vip: tags.vip ?? '0',
@@ -192,7 +199,7 @@ async function syncChannels() {
 }
 
 function handleLine(line) {
-  const { tags, command, params, trailing } = parseLine(line);
+  const { tags, command, params, trailing, nick } = parseLine(line);
 
   if (command === 'PING') {
     send(`PONG :${trailing ?? 'tmi.twitch.tv'}`);
@@ -214,7 +221,7 @@ function handleLine(line) {
 
   if (!prefix || !message.startsWith(prefix)) return;
 
-  void forwardCommand(login, tags, message);
+  void forwardCommand(login, tags, message, nick);
 }
 
 function connect() {

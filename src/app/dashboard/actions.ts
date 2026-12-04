@@ -49,13 +49,24 @@ function text(form: FormData, name: string): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/**
+ * Liest einen Schalter, der seinen Zielzustand mitschickt (`value=on|off`).
+ * Fehlt die Angabe, wird der aktuelle Zustand umgekehrt.
+ */
+function explicitSwitch(form: FormData, current: boolean): boolean {
+  const value = form.get('value');
+  if (value === 'on') return true;
+  if (value === 'off') return false;
+  return !current;
+}
+
 // ---------------------------------------------------------------------------
 // Queue
 // ---------------------------------------------------------------------------
 
 export async function toggleEnabledAction(form: FormData): Promise<void> {
   const { channel, settings } = await requireChannelOrThrow();
-  const next = form.get('value') === 'on' ? true : form.get('value') === 'off' ? false : !settings.enabled;
+  const next = explicitSwitch(form, settings.enabled);
 
   await updateSettings(channel.id, { enabled: next });
   log.info('settings.enabled.changed', {
@@ -406,7 +417,9 @@ export async function unlinkPlaylistAction(): Promise<void> {
 /** Sammeln an- und ausschalten, ohne die Verknüpfung zu verlieren. */
 export async function togglePlaylistAction(form: FormData): Promise<void> {
   const { channel, settings } = await requireChannelOrThrow();
-  const next = form.get('value') === 'on' ? true : !settings.playlist_enabled;
+  // Ausdruecklich an oder aus statt blind umzuschalten: ein Doppelklick setzte
+  // den Schalter sonst zweimal um und landete wieder am Anfang.
+  const next = explicitSwitch(form, settings.playlist_enabled);
 
   await updateSettings(channel.id, { playlist_enabled: next });
   refresh();
@@ -415,7 +428,7 @@ export async function togglePlaylistAction(form: FormData): Promise<void> {
 /** Pro Sendung eine eigene Playlist anlegen lassen. */
 export async function togglePlaylistPerStreamAction(form: FormData): Promise<void> {
   const { channel, settings } = await requireChannelOrThrow();
-  const next = form.get('value') === 'on' ? true : !settings.playlist_per_stream;
+  const next = explicitSwitch(form, settings.playlist_per_stream);
 
   await updateSettings(channel.id, { playlist_per_stream: next });
   refresh();

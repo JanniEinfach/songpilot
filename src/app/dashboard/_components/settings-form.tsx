@@ -246,7 +246,7 @@ export function SettingsForm({
             name="channel_points_enabled"
             label="Einlösungen als Song-Request"
             checked={settings.channel_points_enabled}
-            hint="Punkte werden zurückgegeben, wenn der Wunsch abgelehnt wird."
+            hint="Wird ein Wunsch abgelehnt, steht das im Chat. Die Punkte kann SongPilot derzeit nicht selbst zurückbuchen – lehne die Einlösung dann in Twitch unter „Belohnungsanfragen“ ab."
           />
 
           <div className="field">

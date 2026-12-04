@@ -22,10 +22,16 @@ const HINTS: Record<string, { text: string; bad?: boolean }> = {
 /**
  * Der dedizierte Bot-Account.
  *
- * Nur fuer den Betreiber sichtbar: Der Bot schreibt im Namen aller Kanaele,
- * die ihn als Absender gewaehlt haben. Wer ihn austauschen kann, kann in
- * fremden Chats schreiben - das ist keine Einstellung, die in ein normales
- * Nutzer-Dashboard gehoert.
+ * Nur fuer den Betreiber sichtbar: Der Bot ist der einzige Absender, in allen
+ * Kanaelen der Instanz. Wer ihn austauschen kann, kann in fremden Chats
+ * schreiben - das ist keine Einstellung, die in ein normales Nutzer-Dashboard
+ * gehoert.
+ *
+ * Die Texte hier beschrieben lange einen Zustand, den es nicht mehr gibt: eine
+ * Wahl des Absenders pro Kanal und einen Rueckfall auf den Account des
+ * Streamers. Beides ist entfallen (siehe twitch/chat.ts). Wer den Bot trennt,
+ * schaltet damit die Chat-Antworten fuer alle ab - das muss am Knopf stehen
+ * und nicht das Gegenteil.
  */
 export function BotAccountPanel({
   account,
@@ -62,9 +68,9 @@ export function BotAccountPanel({
         {account ? (
           <>
             <p style={{ margin: 0, fontSize: 'var(--step--1)', color: 'var(--color-ink-2)' }}>
-              Nachrichten gehen als{' '}
-              <strong>{account.display_name || account.twitch_login}</strong> raus – für jeden
-              Kanal, der unter Einstellungen den Absender auf „Bot-Account“ stellt.
+              Alle Chat-Antworten gehen als{' '}
+              <strong>{account.display_name || account.twitch_login}</strong> raus – in jedem
+              Kanal dieser Instanz.
             </p>
             <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--color-ink-4)' }}>
               Rechte: {account.scopes.join(', ') || 'unbekannt'}
@@ -77,7 +83,7 @@ export function BotAccountPanel({
               <form action={disconnectBotAccountAction}>
                 <SubmitButton
                   className="btn btn--danger"
-                  confirm="Bot-Account trennen? Kanäle mit Absender „Bot-Account“ schreiben danach wieder unter eigenem Namen."
+                  confirm="Bot-Account trennen? Danach antwortet SongPilot in KEINEM Kanal mehr im Chat, bis wieder ein Bot verbunden ist. Wünsche werden weiter angenommen – nur sieht niemand eine Bestätigung."
                 >
                   Trennen
                 </SubmitButton>
@@ -87,9 +93,9 @@ export function BotAccountPanel({
         ) : (
           <>
             <p style={{ margin: 0, fontSize: 'var(--step--1)', color: 'var(--color-ink-3)', lineHeight: 1.6 }}>
-              Ohne eigenen Bot-Account schreibt SongPilot unter dem Namen des jeweiligen
-              Streamers. Verbindest du hier einen separaten Twitch-Account, können Streamer
-              stattdessen ihn als Absender wählen.
+              Ohne Bot-Account antwortet SongPilot <strong>gar nicht</strong> im Chat: Wünsche
+              werden angenommen, aber niemand sieht eine Bestätigung oder Absage. Verbinde hier
+              einen separaten Twitch-Account – er schreibt dann in allen Kanälen dieser Instanz.
             </p>
 
             <div>

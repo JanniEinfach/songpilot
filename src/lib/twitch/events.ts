@@ -11,7 +11,7 @@ import { clearQueue } from '@/lib/db/queue';
 import type { ChannelRow } from '@/lib/db/types';
 import { rotatePlaylistForStream } from '@/lib/player/playlist';
 import { replyInChat } from '@/lib/twitch/chat';
-import { resolveRedemption } from '@/lib/twitch/helix';
+import { REDEMPTION_MANAGE_SCOPE, resolveRedemption } from '@/lib/twitch/helix';
 import { getChannelTwitchToken } from '@/lib/twitch/tokens';
 import { errorMessage, log } from '@/lib/util/log';
 import type { Result } from '@/lib/util/result';
@@ -151,36 +151,54 @@ export async function handleRedemption(
   // Playlist und Player-Anstoss abwarten - nach der Antwort, nicht davor.
   await outcome.settled;
 
-  // Punkte zurueckgeben, wenn der Wunsch nicht angenommen wurde.
-  const token = await getChannelTwitchToken(channel);
-
-  if (!token.ok) {
-    // Ohne Token bleibt die Einloesung bei Twitch offen stehen - der Zuschauer
-    // hat dann bezahlt, ohne Song und ohne Rueckerstattung. Das muss sichtbar
-    // sein, damit der Streamer es im Twitch-Dashboard von Hand aufloesen kann.
+  // Einloesung bei Twitch abschliessen: erfuellt, oder abgelehnt mit Punkten
+  // zurueck.
+  //
+  // Das geht nur mit einem Recht, das bei der Anmeldung bisher gar nicht
+  // angefragt wird (siehe resolveRedemption). Ohne es waere der Aufruf ein
+  // garantierter Fehlschlag - also gar nicht erst versuchen, aber festhalten,
+  // dass die Einloesung offen bleibt. Ein abgelehnter Wunsch heisst dann: der
+  // Zuschauer hat bezahlt und bekommt weder Song noch Punkte, bis der Streamer
+  // die Einloesung in Twitch von Hand ablehnt.
+  const unresolved = (reason: string, extra: Record<string, unknown> = {}) =>
     log.warn('events.redemption.unresolved', {
       channelId: channel.id,
       redemptionId: event.id,
       accepted: outcome.accepted,
-      error: token.error,
+      reason,
+      ...extra,
     });
+
+  if (!(channel.twitch_scopes ?? []).includes(REDEMPTION_MANAGE_SCOPE)) {
+    // Nur melden, wenn es jemanden etwas kostet. Ein angenommener Wunsch, der
+    // bei Twitch nicht als erfuellt markiert ist, ist ein Schoenheitsfehler.
+    if (!outcome.accepted) unresolved('scope_missing');
+    return;
   }
 
-  if (token.ok) {
-    try {
-      await resolveRedemption({
-        token: token.value,
-        broadcasterId: channel.twitch_user_id,
-        rewardId: event.reward.id,
-        redemptionId: event.id,
-        status: outcome.accepted ? 'FULFILLED' : 'CANCELED',
-      });
-    } catch (error) {
-      log.warn('events.redemption.resolve.failed', {
-        channelId: channel.id,
-        error: errorMessage(error),
+  const token = await getChannelTwitchToken(channel);
+  if (!token.ok) {
+    unresolved('no_token', { error: token.error });
+    return;
+  }
+
+  try {
+    const resolved = await resolveRedemption({
+      token: token.value,
+      broadcasterId: channel.twitch_user_id,
+      rewardId: event.reward.id,
+      redemptionId: event.id,
+      status: outcome.accepted ? 'FULFILLED' : 'CANCELED',
+    });
+
+    if (!resolved.ok) {
+      unresolved('rejected_by_twitch', {
+        status: resolved.error.status,
+        error: resolved.error.message,
       });
     }
+  } catch (error) {
+    unresolved('failed', { error: errorMessage(error) });
   }
 }
 

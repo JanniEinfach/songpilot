@@ -199,8 +199,8 @@ Chat-Antwort und wartet danach auf alles Angemeldete. Abgewartet wird es
 trotzdem – sonst friert die Laufzeitumgebung die Funktion ein, bevor es fertig
 ist.
 
-Derselbe Pfad wird von Channel-Points-Einlösungen (Priorität 10, Limits umgangen,
-Punkte werden bei Ablehnung zurückgegeben) und vom Dashboard benutzt – damit es
+Derselbe Pfad wird von Channel-Points-Einlösungen (Priorität 10, Limits umgangen)
+und vom Dashboard benutzt – damit es
 keine zweite Regelwelt gibt, die auseinanderlaufen kann.
 
 ---

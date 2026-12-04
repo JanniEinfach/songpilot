@@ -255,8 +255,17 @@ anlegen; der eingegebene Text wird wie ein `!sr`-Argument behandelt.
 Unterschiede zum Chat-Request:
 - **Priorität 10** – landet vor normalen Wünschen
 - **Limits werden umgangen** – bezahlt ist bezahlt
-- **Punkte kommen zurück**, wenn der Wunsch abgelehnt wird (Einlösung wird auf
-  `CANCELED` gesetzt)
+- **Punkte kommen nicht von selbst zurück**, wenn der Wunsch abgelehnt wird.
+  Die Absage steht im Chat; die Einlösung lehnt der Streamer in Twitch unter
+  *Belohnungsanfragen* ab, dann bekommt der Zuschauer seine Punkte wieder.
+  Die Belohnung dafür **ohne** „Warteschlange für Belohnungsanfragen
+  überspringen“ anlegen.
+
+  Hintergrund: Twitch lässt eine App Einlösungen nur abschließen, wenn sie die
+  Belohnung selbst angelegt hat und das Recht `channel:manage:redemptions`
+  besitzt. Beides ist hier bisher nicht der Fall – der Code dafür liegt bereit
+  (`resolveRedemption`) und greift, sobald SongPilot die Belohnung selbst
+  anlegt.
 
 Optional lässt sich eine einzelne Belohnung auswählen; ohne Auswahl gilt jede
 Belohnung mit Texteingabe.

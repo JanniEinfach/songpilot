@@ -153,15 +153,31 @@ export async function listCustomRewards(
   return ok(response.value?.data ?? []);
 }
 
-/** Belohnung als erfuellt/abgelehnt markieren (Punkte zurueckgeben). */
+/**
+ * Scope, den Twitch fuer das Abschliessen einer Einloesung verlangt.
+ * `channel:read:redemptions` genuegt nur zum Mitlesen.
+ */
+export const REDEMPTION_MANAGE_SCOPE = 'channel:manage:redemptions';
+
+/**
+ * Belohnung als erfuellt/abgelehnt markieren (Punkte zurueckgeben).
+ *
+ * Zwei Bedingungen von Twitch, die beide erfuellt sein muessen:
+ *  - das Token traegt `channel:manage:redemptions`
+ *  - die Belohnung wurde von DIESER App angelegt. Einloesungen von Hand
+ *    angelegter Belohnungen darf keine App abschliessen.
+ *
+ * Das Ergebnis kommt als Wert zurueck. Vorher wurde es verworfen - eine
+ * gescheiterte Rueckgabe war dadurch nirgends zu sehen, auch nicht im Log.
+ */
 export async function resolveRedemption(input: {
   token: string;
   broadcasterId: string;
   rewardId: string;
   redemptionId: string;
   status: 'FULFILLED' | 'CANCELED';
-}): Promise<void> {
-  await helix('/channel_points/custom_rewards/redemptions', {
+}): Promise<Result<true, HttpError>> {
+  const response = await helix('/channel_points/custom_rewards/redemptions', {
     method: 'PATCH',
     token: input.token,
     query: {
@@ -171,4 +187,7 @@ export async function resolveRedemption(input: {
     },
     json: { status: input.status },
   });
+
+  if (!response.ok) return response;
+  return ok(true);
 }

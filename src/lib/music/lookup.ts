@@ -63,6 +63,10 @@ async function resolveRedirect(rawUrl: string, maxHops = 3): Promise<Result<stri
         cache: 'no-store',
       });
 
+      // Den Antwortkoerper braucht hier niemand. Ungelesen haelt er die
+      // Verbindung offen, bis der Speicher aufgeraeumt wird.
+      await response.body?.cancel().catch(() => undefined);
+
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
         if (!location) return ok(url.toString());
@@ -135,10 +139,20 @@ async function fetchOpenGraph(
 
   try {
     const response = await fetch(resolved.value, {
+      // Weiterleitungen sind oben bereits Schritt fuer Schritt aufgeloest und
+      // jede einzeln gegen die Liste erlaubter Hosts geprueft. Folgte fetch
+      // hier von sich aus einer weiteren, liefe genau die an der Pruefung
+      // vorbei.
+      redirect: 'manual',
       headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' },
       signal: controller.signal,
       cache: 'no-store',
     });
+
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => undefined);
+      return err('Seite leitet unerwartet weiter.');
+    }
 
     if (!response.ok) return err(`Seite antwortete mit ${response.status}`);
 

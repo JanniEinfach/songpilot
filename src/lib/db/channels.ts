@@ -197,6 +197,12 @@ export async function channelsDueForSync(limit = 25): Promise<string[]> {
 /**
  * Kanal-Liste fuer den IRC-Worker: nur Login und Command-Prefix.
  *
+ * Geliefert werden ALLE Kanaele, auch solche mit abgeschalteten Requests.
+ * Frueher fehlten die - der Worker verliess dann den Chat, und danach kam kein
+ * einziger Befehl mehr an: weder `!sron`, um die Requests wieder
+ * einzuschalten, noch `!skip` oder `!song`. "Requests aus" heisst: keine
+ * neuen Wuensche. Es heisst nicht: Bot weg.
+ *
  * Bewusst ZWEI einfache Abfragen statt einer Embed-Abfrage
  * (`channel_settings(...)`): Embeds haengen daran, dass PostgREST die
  * Fremdschluessel-Beziehung in seinem Schema-Cache kennt, und liefern bei
@@ -218,22 +224,20 @@ export async function listChannelsForWorker(): Promise<
 
   const settingsResult = await db()
     .from(SETTINGS_TABLE)
-    .select('channel_id, enabled, command_prefix')
+    .select('channel_id, command_prefix')
     .in(
       'channel_id',
       channels.map((row) => row.id),
     )
-    .returns<{ channel_id: string; enabled: boolean; command_prefix: string }[]>();
+    .returns<{ channel_id: string; command_prefix: string }[]>();
 
   const settings = new Map(
     unwrap(settingsResult, 'listChannelsForWorker/settings').map((row) => [row.channel_id, row]),
   );
 
-  return channels
-    .filter((channel) => settings.get(channel.id)?.enabled === true)
-    .map((channel) => ({
-      id: channel.id,
-      login: channel.twitch_login,
-      prefix: settings.get(channel.id)?.command_prefix ?? '!',
-    }));
+  return channels.map((channel) => ({
+    id: channel.id,
+    login: channel.twitch_login,
+    prefix: settings.get(channel.id)?.command_prefix ?? '!',
+  }));
 }

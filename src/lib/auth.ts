@@ -77,10 +77,11 @@ export const requireChannel = cache(async (): Promise<DashboardSession> => {
   if (!session) redirect('/login');
 
   const loaded = await loadChannelWithSettings(session.channelId);
-  if (!loaded) {
-    await clearSessionCookie();
-    redirect('/login?error=session');
-  }
+
+  // Das Cookie kann hier nicht geloescht werden: waehrend eine Seite gerendert
+  // wird, laesst Next keine Cookie-Aenderungen zu. Das erledigt der Endpunkt,
+  // der danach zum Login weiterleitet (siehe api/auth/reset).
+  if (!loaded) redirect('/api/auth/reset');
 
   return { session, ...loaded };
 });
