@@ -75,12 +75,18 @@ weitergibt, kann `!wrongsong`, „vorziehen“ und `!clearqueue` nur vortäusche
 
 **Die Lösung: Modus `managed` (Standard).**
 `queue_items` in Postgres ist die Wahrheit. An Spotify geht immer nur **genau ein**
-Song – kurz vor Ende des laufenden Tracks.
+Song im Voraus – sobald der laufende spielt, liegt der nächste dort bereit.
+
+Früher wurde erst kurz vor Songende übergeben. Das setzte voraus, dass in genau
+diesem Fenster jemand nachsieht; lief kein Overlay und schrieb niemand im Chat,
+endete der Song ins Leere. Der Preis der jetzigen Lösung: der eine bereits
+übergebene Song lässt sich nicht mehr zurückholen. Alles dahinter bleibt frei
+bearbeitbar.
 
 ```
 Status-Lebenslauf eines Eintrags:
 
-queued ──(kurz vor Songende)──▶ pushed ──(Spotify wechselt)──▶ playing ──▶ played
+queued ──(sobald Platz ist)───▶ pushed ──(Spotify wechselt)──▶ playing ──▶ played
    │                               │                              │
    └── removed (!wrongsong,        └── skipped (Streamer hat      └── skipped (!skip)
        Dashboard, clearqueue)          manuell weitergedrückt)

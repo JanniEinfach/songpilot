@@ -15,7 +15,7 @@ Zuschauer                Twitch                  SongPilot (Vercel)         Spot
 
 OBS-Overlay     ──▶  /api/overlay/<token>/state
                        ├─ Spotify-Zustand (gecacht)  ──────────────────▶  /v1/me/player
-                       └─ nächsten Song übergeben, kurz vor Songende ──▶  /v1/me/player/queue
+                       └─ nächsten Song übergeben, immer einen im Voraus ─▶  /v1/me/player/queue
 ```
 
 ---
@@ -173,7 +173,7 @@ src/
 ├── middleware.ts                 nonce-CSP + Zugangsschutz
 supabase/migrations/              Schema, Funktionen, RLS
 worker/                           optionaler IRC-Reader (siehe worker/README.md)
-tests/                            259 Tests, inkl. echtem Postgres via PGlite
+tests/                            563 Tests, inkl. echtem Postgres via PGlite
 docs/                             Setup, Deployment, Architektur, OBS, Befehle
 ```
 
@@ -188,7 +188,7 @@ prüft anschließend `/api/health` der Live-URL. Ein roter Test deployt nicht.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
-npm test            # 259 Tests (222 Unit + 37 Postgres-Integration)
+npm test            # 563 Tests (499 Unit + 64 Postgres-Integration)
 npm run build       # Produktionsbuild
 ```
 
@@ -218,9 +218,9 @@ Zwei Entscheidungen erklären fast das ganze Design – Details in
 
 2. **Die Queue liegt bei uns, nicht bei Spotify.**
    Die Spotify-API kann nichts aus der eigenen Queue entfernen oder umsortieren.
-   SongPilot hält die Reihenfolge in Postgres und übergibt immer nur genau einen
-   Song kurz vor Ende des laufenden Tracks. Deshalb funktionieren `!wrongsong`,
-   Vorziehen und `!clearqueue` wirklich – und nicht nur in der Anzeige.
+   SongPilot hält die Reihenfolge in Postgres und gibt immer nur genau einen
+   Song im Voraus an Spotify. Deshalb funktionieren `!wrongsong`, Vorziehen und
+   `!clearqueue` wirklich – und nicht nur in der Anzeige.
 
 ---
 
