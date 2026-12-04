@@ -120,6 +120,9 @@ export async function handleRedemption(event: RedemptionEvent): Promise<void> {
     await replyInChat(channel, settings, outcome.reply, null);
   }
 
+  // Playlist und Player-Anstoss abwarten - nach der Antwort, nicht davor.
+  await outcome.settled;
+
   // Punkte zurueckgeben, wenn der Wunsch nicht angenommen wurde.
   const token = await getChannelTwitchToken(channel);
 

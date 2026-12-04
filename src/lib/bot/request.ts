@@ -1,6 +1,9 @@
 import 'server-only';
 
+import { findUserBlock } from '@/lib/bot/block-rules';
 import type { Chatter } from '@/lib/bot/context';
+import { mirrorToPartner } from '@/lib/bot/coop-mirror';
+import { findFilterReason } from '@/lib/bot/filters';
 import type { Translator } from '@/lib/bot/messages';
 import {
   effectiveRequestLimit,
@@ -8,41 +11,30 @@ import {
   meetsMinRole,
   roleLabelKey,
 } from '@/lib/bot/permissions';
-import { mirrorToPartner } from '@/lib/bot/coop-mirror';
-import { findFilterReason } from '@/lib/bot/filters';
-import { recordRejection } from '@/lib/db/rejections';
-import { findBlocks } from '@/lib/db/misc';
+import {
+  lookupTrack,
+  parseTrackInput,
+  resolveFailureMessage,
+  type ResolveFailure,
+} from '@/lib/bot/resolve';
+import { loadBlockEntries, type BlockEntryRow } from '@/lib/db/misc';
 import { enqueue, listPending, readNowPlaying, setStatus } from '@/lib/db/queue';
+import { recordRejection } from '@/lib/db/rejections';
 import type { ChannelRow, RequestSource, SettingsRow } from '@/lib/db/types';
 import { collectInPlaylist } from '@/lib/player/playlist';
 import { syncChannel } from '@/lib/player/sync';
-import { refreshLiveStatus } from '@/lib/twitch/live';
 import {
   addToQueue,
-  getTrack,
   isNoActiveDevice,
   isPremiumRequired,
-  searchTracks,
   toTrackSummary,
   type SpotifyTrack,
   type TrackSummary,
 } from '@/lib/spotify/api';
-import {
-  describeHint,
-  hintToQuery,
-  pickBestCandidate,
-  type TrackHint,
-} from '@/lib/music/hints';
-import {
-  describeEntity,
-  describeService,
-  parseMusicLink,
-  type MusicLink,
-} from '@/lib/music/links';
-import { resolveMusicLink } from '@/lib/music/lookup';
-import { buildSearchQuery } from '@/lib/spotify/parse';
+import { refreshLiveStatus } from '@/lib/twitch/live';
 import { errorMessage, log } from '@/lib/util/log';
-import { formatDuration, formatWait, sanitizeChatInput } from '@/lib/util/misc';
+import { formatDuration, formatWait } from '@/lib/util/misc';
+import { ok, settle, type Result } from '@/lib/util/result';
 
 export type AddRequestInput = {
   channel: ChannelRow;
@@ -60,28 +52,30 @@ export type AddRequestOutcome = {
   accepted: boolean;
   reply: string | null;
   itemId: string | null;
+  /**
+   * Nacharbeit, die die Antwort nicht aufhalten soll: Stream-Playlist,
+   * Anstossen des Players, Protokoll der Absage.
+   *
+   * MUSS vom Aufrufer abgewartet werden - aber erst NACH dem Senden der
+   * Antwort. Frueher lief das alles davor, und der Zuschauer wartete auf sein
+   * "✅ ... ist auf Platz 3", bis Spotify die Playlist bestaetigt hatte.
+   * Wird es gar nicht abgewartet, friert die Laufzeitumgebung die Funktion
+   * unter Umstaenden ein, bevor es fertig ist.
+   *
+   * Lehnt nie ab.
+   */
+  settled: Promise<void>;
 };
 
 function reject(reply: string): AddRequestOutcome {
-  return { accepted: false, reply, itemId: null };
-}
-
-/** Waehlt das erste Suchergebnis, das wirklich abspielbar ist. */
-function pickPlayable(tracks: SpotifyTrack[]): SpotifyTrack | null {
-  for (const track of tracks) {
-    if (track.id && track.is_playable !== false) return track;
-  }
-  return tracks.find((track) => Boolean(track.id)) ?? null;
+  return { accepted: false, reply, itemId: null, settled: Promise.resolve() };
 }
 
 /**
- * Kompletter Weg eines Song-Requests: Rechte -> Auflösung -> Filter -> Queue.
+ * Nimmt einen Songwunsch entgegen.
  *
  * Wird von `!sr`, von Channel-Points-Einlösungen und aus dem Dashboard
  * benutzt, damit alle Wege dieselben Regeln sehen.
- */
-/**
- * Nimmt einen Songwunsch entgegen.
  *
  * Huellt den eigentlichen Ablauf ein, um jede Absage festzuhalten. Die
  * Absagen entstehen an rund fuenfzehn Stellen weiter unten; sie dort einzeln
@@ -91,19 +85,22 @@ function pickPlayable(tracks: SpotifyTrack[]): SpotifyTrack | null {
 export async function addRequest(request: AddRequestInput): Promise<AddRequestOutcome> {
   const outcome = await runRequest(request);
 
-  if (!outcome.accepted && outcome.reply) {
-    await recordRejection({
-      channelId: request.channel.id,
-      input: request.input,
-      reason: outcome.reply,
-      requestedBy: request.chatter.displayName || request.chatter.login,
-      source: request.source,
-    });
-  }
+  if (outcome.accepted || !outcome.reply) return outcome;
 
-  return outcome;
+  // Das Protokoll haelt die Absage nicht auf: recordRejection wirft nie und
+  // wird vom Aufrufer ueber `settled` abgewartet.
+  const recorded = recordRejection({
+    channelId: request.channel.id,
+    input: request.input,
+    reason: outcome.reply,
+    requestedBy: request.chatter.displayName || request.chatter.login,
+    source: request.source,
+  });
+
+  return { ...outcome, settled: recorded };
 }
 
+/** Kompletter Weg eines Song-Requests: Rechte -> Auflösung -> Filter -> Queue. */
 async function runRequest(request: AddRequestInput): Promise<AddRequestOutcome> {
   const { channel, settings, chatter, tr } = request;
   const mod = hasModPowers(chatter.flags);
@@ -129,83 +126,54 @@ async function runRequest(request: AddRequestInput): Promise<AddRequestOutcome> 
     return reject(tr('sr.no_permission', { role: tr(roleLabelKey(settings.min_role)) }));
   }
 
-  // --- 2) Gesperrte Zuschauer -------------------------------------------
-  if (chatter.id && !mod) {
-    const userBlocks = await findBlocks(channel.id, {
-      userId: chatter.id,
-      userLogin: chatter.login,
-    });
-    if (userBlocks.some((block) => block.kind === 'user')) {
+  // --- 2) + 3) Sperrliste laden und Track auflösen - gleichzeitig ---------
+  //
+  // Beides sind Netzwerkrunden, die nichts voneinander brauchen: die
+  // Sperrliste kommt aus der Datenbank, der Track von Spotify. Frueher lief
+  // erst die Zuschauer-Sperre, dann die Suche, dann zwei weitere Abfragen fuer
+  // Songs und Wortfilter - vier Runden hintereinander, wo zwei nebeneinander
+  // reichen.
+  //
+  // `settle` sorgt dafuer, dass keines der beiden Versprechen unbeobachtet
+  // ablehnen kann, falls wir vorher mit einer Absage aussteigen.
+  const parsed = parseTrackInput(request.input);
+
+  const blocksPending = mod ? null : settle(loadBlockEntries(channel.id));
+  const trackPending: Promise<Result<Result<SpotifyTrack, ResolveFailure>, unknown>> = parsed.ok
+    ? settle(lookupTrack(channel, parsed.value))
+    : Promise.resolve(ok(parsed));
+
+  let blocks: readonly BlockEntryRow[] = [];
+
+  if (blocksPending) {
+    const loaded = await blocksPending;
+    if (!loaded.ok) throw loaded.error;
+    blocks = loaded.value;
+
+    // Gesperrte Zuschauer bekommen ihre Absage vor jeder anderen - auch vor
+    // dem Hinweis auf eine leere Eingabe.
+    if (chatter.id && findUserBlock(blocks, { id: chatter.id, login: chatter.login })) {
       return reject(tr('sr.blocked_user', { user: chatter.login }));
     }
   }
 
-  // --- 3) Track auflösen -------------------------------------------------
-  const raw = sanitizeChatInput(request.input);
-  if (raw.length === 0) return reject(tr('sr.usage', { prefix }));
+  const looked = await trackPending;
+  if (!looked.ok) throw looked.error;
+  if (!looked.value.ok) return reject(resolveFailureMessage(looked.value.error, tr, prefix));
 
-  const link = parseMusicLink(raw);
-  if (link.kind === 'empty') return reject(tr('sr.usage', { prefix }));
-  if (link.kind === 'unsupported') {
-    // Bei einem unbekannten Host ist `entity` der Hostname - "example.com-Links
-    // von dieser Seite gehen nicht" waere Kauderwelsch. Dafuer gibt es eine
-    // eigene, hilfreichere Meldung.
-    if (link.service === 'unbekannt') {
-      return reject(tr('sr.unknown_service', { host: link.entity }));
-    }
-
-    return reject(
-      tr('sr.unsupported_link', {
-        entity: describeEntity(link.entity),
-        service: describeService(link.service),
-      }),
-    );
-  }
-
-  let track: SpotifyTrack | null = null;
-
-  if (link.kind === 'spotify-track') {
-    const result = await getTrack(channel, link.id);
-    if (!result.ok) {
-      if (isPremiumRequired(result.error)) return reject(tr('sr.premium_required'));
-      log.warn('request.track.failed', { channelId: channel.id, error: result.error.message });
-      return reject(tr('sr.not_found', { query: raw }));
-    }
-    track = result.value;
-  } else if (link.kind === 'text') {
-    track = await searchByText(channel, link.text);
-    if (!track) return reject(tr('sr.not_found', { query: link.text }));
-  } else {
-    // Link eines anderen Dienstes: erst ueber dessen oeffentliche Schnittstelle
-    // in Titel und Interpret aufloesen, dann hier suchen.
-    const resolved = await resolveMusicLink(link);
-    if (!resolved.ok) {
-      log.info('request.link.unresolved', { kind: link.kind, reason: resolved.error });
-      return reject(tr('sr.link_failed', { service: serviceOfLink(link) }));
-    }
-
-    const hint = resolved.value;
-    track = await searchByHint(channel, hint);
-
-    if (!track) {
-      return reject(
-        tr('sr.link_not_found', {
-          title: describeHint(hint),
-          service: describeService(hint.service),
-        }),
-      );
-    }
-  }
+  const track = looked.value.value;
 
   const summary = toTrackSummary(track);
-  if (!summary) return reject(tr('sr.not_found', { query: raw }));
+  if (!summary) {
+    return reject(tr('sr.not_found', { query: parsed.ok ? parsed.value.raw : '' }));
+  }
 
   if (track.is_playable === false) {
     return reject(tr('sr.not_playable', { title: summary.name }));
   }
 
   // --- 4) Inhaltliche Filter --------------------------------------------
-  const filterReply = await applyContentFilters(channel.id, settings, summary, mod, tr);
+  const filterReply = await applyContentFilters(channel.id, settings, summary, mod, tr, blocks);
   if (filterReply) return reject(filterReply);
 
   // --- 5) Einreihen (atomar, inkl. Limits) ------------------------------
@@ -214,6 +182,8 @@ async function runRequest(request: AddRequestInput): Promise<AddRequestOutcome> 
     settings.max_requests_per_user,
     settings.sub_bonus_requests,
   );
+
+  const requestedByName = chatter.displayName || chatter.login;
 
   let outcome;
   try {
@@ -228,7 +198,7 @@ async function runRequest(request: AddRequestInput): Promise<AddRequestOutcome> 
       durationMs: summary.durationMs,
       explicit: summary.explicit,
       requestedById: chatter.id,
-      requestedByName: chatter.displayName || chatter.login,
+      requestedByName,
       source: request.source,
       priority: request.priority ?? 0,
       maxPerUser: limit,
@@ -261,61 +231,63 @@ async function runRequest(request: AddRequestInput): Promise<AddRequestOutcome> 
   const position = outcome.queue_position ?? 1;
 
   // --- 5b) Koop: Wunsch beim Partner spiegeln ---------------------------
-  // Laeuft keine Sitzung, kostet das genau eine schlanke Abfrage und die
-  // Funktion verhaelt sich exakt wie vorher. Ein Fehler hier darf den bereits
-  // angenommenen Wunsch nie kippen - mirrorToPartner wirft deshalb nie.
-  const mirror = await mirrorToPartner({
+  // Laeuft keine Sitzung, kostet das genau eine schlanke Abfrage. Ein Fehler
+  // hier darf den bereits angenommenen Wunsch nie kippen - mirrorToPartner
+  // wirft deshalb nie. Gestartet wird sofort, gebraucht wird das Ergebnis erst
+  // fuer den Antworttext.
+  const mirrorPending = mirrorToPartner({
     channel,
     summary,
     requestedById: chatter.id,
-    requestedByName: chatter.displayName || chatter.login,
+    requestedByName,
     source: request.source,
   });
 
-  // --- 6) Stream-Playlist -----------------------------------------------
-  // Bewusst ohne Fehlerbehandlung an dieser Stelle: collectInPlaylist ist
-  // "best effort" und wirft nie. Eine nicht geschriebene Playlist-Zeile darf
-  // niemals einen angenommenen Wunsch kippen.
-  await collectInPlaylist(channel, settings, {
-    id: summary.id,
-    uri: summary.uri,
-    name: summary.name,
-  });
+  // --- 6) Modus "direct": sofort an Spotify ------------------------------
+  // Bleibt vor der Antwort, weil ihr Ergebnis die Antwort bestimmt ("kein
+  // Geraet aktiv").
+  const pushDirectly = settings.queue_mode === 'direct' && itemId !== null;
+  let directReply: string | null = null;
 
-  // --- 7) An Spotify weitergeben ----------------------------------------
-  if (settings.queue_mode === 'direct' && itemId) {
+  if (pushDirectly) {
     const pushed = await addToQueue(channel, summary.uri);
     if (pushed.ok) {
       await setStatus(itemId, 'pushed', null);
     } else if (isNoActiveDevice(pushed.error)) {
-      return {
-        accepted: true,
-        itemId,
-        reply: tr('sr.no_device', { broadcaster: channel.twitch_login }),
-      };
+      directReply = tr('sr.no_device', { broadcaster: channel.twitch_login });
     } else if (isPremiumRequired(pushed.error)) {
-      return { accepted: true, itemId, reply: tr('sr.premium_required') };
-    }
-  } else if (position === 1) {
-    // Queue war leer: sofort synchronisieren, damit der Song direkt anlaeuft
-    // und nicht erst beim naechsten Overlay-Herzschlag.
-    try {
-      await syncChannel(channel, { force: true, settings });
-    } catch (error) {
-      log.warn('request.sync.failed', { channelId: channel.id, error: errorMessage(error) });
+      directReply = tr('sr.premium_required');
     }
   }
 
-  // --- 8) Antwort bauen --------------------------------------------------
-  const base = await buildAddedReply({
+  // --- 7) Nacharbeit: laeuft ab jetzt neben der Antwort her --------------
+  const settled = finishAccepted({
     channel,
-    itemId,
-    position,
+    settings,
     summary,
-    chatter,
-    tr,
-    lang: settings.language,
+    // Queue war leer: sofort synchronisieren, damit der Song direkt anlaeuft
+    // und nicht erst beim naechsten Overlay-Herzschlag.
+    syncNow: !pushDirectly && position === 1,
   });
+
+  if (directReply) {
+    await mirrorPending;
+    return { accepted: true, itemId, reply: directReply, settled };
+  }
+
+  // --- 8) Antwort bauen --------------------------------------------------
+  const [mirror, base] = await Promise.all([
+    mirrorPending,
+    buildAddedReply({
+      channel,
+      itemId,
+      position,
+      summary,
+      chatter,
+      tr,
+      lang: settings.language,
+    }),
+  ]);
 
   // Sichtbar machen, dass der Wunsch zusaetzlich nebenan gelandet ist - sonst
   // merkt niemand, dass die Kopplung ueberhaupt laeuft.
@@ -330,79 +302,47 @@ async function runRequest(request: AddRequestInput): Promise<AddRequestOutcome> 
     source: request.source,
   });
 
-  return { accepted: true, reply, itemId };
-}
-
-/** Menschlicher Dienstname fuer Fehlermeldungen. */
-function serviceOfLink(link: MusicLink): string {
-  switch (link.kind) {
-    case 'apple-song':
-      return describeService('apple');
-    case 'youtube-video':
-      return describeService('youtube');
-    case 'deezer-track':
-    case 'deezer-short':
-      return describeService('deezer');
-    case 'soundcloud':
-      return describeService('soundcloud');
-    case 'tidal-track':
-      return describeService('tidal');
-    case 'page':
-      return describeService(link.service);
-    default:
-      return describeService('unbekannt');
-  }
-}
-
-/** Freitextsuche mit Feldsyntax und Volltext-Rueckfall. */
-async function searchByText(
-  channel: ChannelRow,
-  text: string,
-): Promise<SpotifyTrack | null> {
-  const primary = await searchTracks(channel, buildSearchQuery(text));
-  const first = primary.ok ? pickPlayable(primary.value) : null;
-  if (first) return first;
-
-  // Zweiter Versuch als reine Volltextsuche - hilft bei Tippfehlern in der
-  // "Artist - Titel"-Erkennung.
-  const fallback = await searchTracks(channel, text);
-  return fallback.ok ? pickPlayable(fallback.value) : null;
+  return { accepted: true, reply, itemId, settled };
 }
 
 /**
- * Sucht den Song, der am besten zu einem aufgeloesten Fremd-Link passt.
+ * Was nach einem angenommenen Wunsch noch zu tun ist, die Antwort aber nicht
+ * aufhalten darf.
  *
- * Anders als bei der Freitextsuche wird hier bewertet statt einfach den ersten
- * Treffer zu nehmen: die Spieldauer aus dem Ursprungsdienst unterscheidet
- * zuverlaessig zwischen Original, Remix und Live-Fassung.
+ * Erst der Player, dann die Playlist: Ein Song, der eine Sekunde spaeter
+ * anlaeuft, faellt auf - eine Playlist-Zeile, die eine Sekunde spaeter
+ * erscheint, nicht. Bewusst nacheinander und nicht gleichzeitig: beide
+ * brauchen das Spotify-Token, und zwei parallele Erneuerungen wuerden sich an
+ * der Sperre gegenseitig ausbremsen.
+ *
+ * Lehnt nie ab: eine nicht geschriebene Playlist-Zeile darf niemals einen
+ * angenommenen Wunsch kippen.
  */
-async function searchByHint(
-  channel: ChannelRow,
-  hint: TrackHint,
-): Promise<SpotifyTrack | null> {
-  const queries = [buildSearchQuery(hintToQuery(hint)), hintToQuery(hint)];
-  const seen = new Map<string, SpotifyTrack>();
+async function finishAccepted(input: {
+  channel: ChannelRow;
+  settings: SettingsRow;
+  summary: TrackSummary;
+  syncNow: boolean;
+}): Promise<void> {
+  const { channel, settings, summary, syncNow } = input;
 
-  for (const query of queries) {
-    const result = await searchTracks(channel, query);
-    if (!result.ok) continue;
-    for (const candidate of result.value) {
-      if (candidate.id && !seen.has(candidate.id)) seen.set(candidate.id, candidate);
+  if (syncNow) {
+    try {
+      await syncChannel(channel, { force: true, settings });
+    } catch (error) {
+      log.warn('request.sync.failed', { channelId: channel.id, error: errorMessage(error) });
     }
-    if (seen.size >= 5) break;
   }
 
-  if (seen.size === 0) return null;
-
-  const scored = [...seen.values()].map((candidate) => ({
-    title: candidate.name,
-    artist: candidate.artists.map((artist) => artist.name).join(', '),
-    durationMs: candidate.duration_ms,
-    playable: candidate.is_playable !== false,
-    track: candidate,
-  }));
-
-  return pickBestCandidate(scored, hint)?.track ?? null;
+  try {
+    await collectInPlaylist(channel, settings, {
+      id: summary.id,
+      uri: summary.uri,
+      name: summary.name,
+    });
+  } catch (error) {
+    log.warn('request.playlist.failed', { channelId: channel.id, error: errorMessage(error) });
+  }
 }
 
 /**
@@ -418,10 +358,11 @@ async function applyContentFilters(
   summary: TrackSummary,
   mod: boolean,
   tr: Translator,
+  blocks: readonly BlockEntryRow[],
 ): Promise<string | null> {
   if (mod) return null;
 
-  const reason = await findFilterReason(channelId, settings, summary);
+  const reason = await findFilterReason(channelId, settings, summary, blocks);
   if (!reason) return null;
 
   switch (reason.kind) {

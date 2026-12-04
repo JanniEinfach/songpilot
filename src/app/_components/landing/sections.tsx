@@ -41,8 +41,8 @@ export function ControlSection() {
 
         <Card kicker="Sperren" title="Was nie wieder laufen soll" wide>
           Sperrlisten für einzelne Songs, ganze Interpreten, Stichwörter im Titel und einzelne
-          Zuschauer. Ein <code>!srblock song</code> im laufenden Track genügt – der Rest passiert
-          von selbst.
+          Zuschauer. Ein <code>!srblock Songname</code> im Chat genügt – gesperrt ist dann jede
+          Veröffentlichung des Songs, und was davon schon wartet, fliegt aus der Queue.
         </Card>
 
         <Card kicker="Rollen" title="Wer überhaupt wünschen darf">

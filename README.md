@@ -37,7 +37,7 @@ OBS-Overlay     ──▶  /api/overlay/<token>/state
 | `!volume <0-100>` | Mods | Lautstärke (standardmäßig aus) |
 | `!sron` / `!sroff` / `!srtoggle` | Mods | Requests an/aus |
 | `!clearqueue` | Mods | Queue leeren |
-| `!srblock` / `!srunblock` | Mods | Songs, Artists, Zuschauer, Worte sperren |
+| `!srblock <song>` / `!srunblock` | Mods | Songs (per Name oder Link), Artists, Zuschauer, Worte sperren |
 | `!srlimit <key> <n>` | Mods | Limits live ändern |
 | `!playlist` | alle | Stream-Playlist mit Link anzeigen |
 | `!playlistneu` / `!playliston` / `!playlistoff` | Mods | Playlist neu anlegen, Sammeln steuern |

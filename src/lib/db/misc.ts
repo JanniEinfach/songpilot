@@ -44,42 +44,35 @@ export async function addBlock(
   if (result.error) throw new Error(`DB-Fehler (addBlock): ${result.error.message}`);
 }
 
-/** Gezielte Abfrage: passt einer der uebergebenen Werte auf die Sperrliste? */
-export async function findBlocks(
-  channelId: string,
-  input: { trackId?: string; artistIds?: string[]; userId?: string; userLogin?: string },
-): Promise<BlocklistRow[]> {
-  const values = [
-    input.trackId,
-    ...(input.artistIds ?? []),
-    input.userId,
-    input.userLogin?.toLowerCase(),
-  ].filter((value): value is string => Boolean(value && value.length > 0));
+/** Eintrag der Sperrliste ohne Zeitstempel - mehr braucht die Pruefung nicht. */
+export type BlockEntryRow = Pick<BlocklistRow, 'id' | 'kind' | 'value' | 'label'>;
 
-  if (values.length === 0) return [];
+/**
+ * Obergrenze der geladenen Eintraege. PostgREST liefert ohnehin hoechstens
+ * 1000 Zeilen pro Abfrage; eine Sperrliste in dieser Groesse gibt es praktisch
+ * nicht.
+ */
+const BLOCK_ENTRY_LIMIT = 1000;
 
+/**
+ * Die ganze Sperrliste eines Kanals in EINER Abfrage.
+ *
+ * Vorher waren es pro Songwunsch drei: gesperrte Zuschauer, gesperrte
+ * Songs/Interpreten und die Wortfilter - hintereinander. Die Liste ist klein,
+ * also wird sie einmal geladen und im Speicher ausgewertet
+ * (siehe `@/lib/bot/block-rules`). Neueste zuerst, damit bei mehreren Treffern
+ * der juengste Eintrag genannt wird.
+ */
+export async function loadBlockEntries(channelId: string): Promise<BlockEntryRow[]> {
   const result = await db()
     .from('blocklist')
-    .select('*')
+    .select('id, kind, value, label')
     .eq('channel_id', channelId)
-    .in('kind', ['track', 'artist', 'user'])
-    .in('value', values)
-    .returns<BlocklistRow[]>();
+    .order('created_at', { ascending: false })
+    .limit(BLOCK_ENTRY_LIMIT)
+    .returns<BlockEntryRow[]>();
 
-  return unwrap(result, 'findBlocks');
-}
-
-/** Wortfilter (wenige Eintraege, daher komplett geladen). */
-export async function listWordBlocks(channelId: string): Promise<string[]> {
-  const result = await db()
-    .from('blocklist')
-    .select('value')
-    .eq('channel_id', channelId)
-    .eq('kind', 'word')
-    .limit(200)
-    .returns<{ value: string }[]>();
-
-  return unwrap(result, 'listWordBlocks').map((row) => row.value);
+  return unwrap(result, 'loadBlockEntries');
 }
 
 export async function removeBlock(channelId: string, id: string): Promise<void> {
@@ -87,20 +80,18 @@ export async function removeBlock(channelId: string, id: string): Promise<void> 
   if (result.error) throw new Error(`DB-Fehler (removeBlock): ${result.error.message}`);
 }
 
-export async function removeBlockByValue(
-  channelId: string,
-  kind: BlockKind,
-  value: string,
-): Promise<number> {
+/** Entfernt mehrere Eintraege auf einmal. Liefert, wie viele es wirklich waren. */
+export async function removeBlocksByIds(channelId: string, ids: readonly string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+
   const result = await db()
     .from('blocklist')
     .delete()
     .eq('channel_id', channelId)
-    .eq('kind', kind)
-    .eq('value', normalizeBlockValue(kind, value))
+    .in('id', [...ids])
     .select('id');
 
-  if (result.error) throw new Error(`DB-Fehler (removeBlockByValue): ${result.error.message}`);
+  if (result.error) throw new Error(`DB-Fehler (removeBlocksByIds): ${result.error.message}`);
   return (result.data ?? []).length;
 }
 

@@ -1,18 +1,37 @@
 import { addBlockAction, removeBlockAction } from '@/app/dashboard/actions';
 import { SubmitButton } from '@/app/dashboard/_components/client-bits';
+import { describeEntry } from '@/lib/bot/block-rules';
 import type { BlocklistRow, QueueItemRow, StatsPayload } from '@/lib/db/types';
 import { formatDuration } from '@/lib/util/misc';
 
 const KIND_LABEL: Record<string, string> = {
   track: 'Song',
-  artist: 'Artist',
+  artist: 'Interpret',
   user: 'Zuschauer',
   word: 'Wortfilter',
 };
 
-export function BlocklistPanel({ entries }: { entries: BlocklistRow[] }) {
+/** Rueckmeldungen nach dem Anlegen einer Sperre (siehe addBlockAction). */
+const BLOCK_HINTS: Record<string, string> = {
+  nichtgefunden:
+    'Dazu hat Spotify nichts gefunden – es wurde nichts gesperrt. Probier „Interpret – Titel“, einen Link oder einen Wortfilter.',
+  spotify:
+    'Zum Suchen eines Songs muss Spotify verbunden sein. Wortfilter und Zuschauer gehen auch ohne.',
+};
+
+export function BlocklistPanel({
+  entries,
+  status = null,
+  prefix = '!',
+}: {
+  entries: BlocklistRow[];
+  status?: string | null;
+  prefix?: string;
+}) {
+  const hint = status ? BLOCK_HINTS[status] : undefined;
+
   return (
-    <section className="panel">
+    <section className="panel" id="sperrliste">
       <div className="panel-head">
         <div>
           <p className="eyebrow">Sperrliste</p>
@@ -22,15 +41,40 @@ export function BlocklistPanel({ entries }: { entries: BlocklistRow[] }) {
 
       <div className="panel-body">
         <form action={addBlockAction} style={{ display: 'flex', gap: '0.4rem', marginBottom: '0.85rem' }}>
-          <select name="kind" defaultValue="word" aria-label="Art der Sperre" style={{ maxWidth: '9rem' }}>
+          <select name="kind" defaultValue="track" aria-label="Art der Sperre" style={{ maxWidth: '9rem' }}>
+            <option value="track">Song</option>
+            <option value="artist">Interpret</option>
             <option value="word">Wortfilter</option>
-            <option value="track">Song-ID</option>
-            <option value="artist">Artist-ID</option>
             <option value="user">Zuschauer</option>
           </select>
-          <input type="text" name="value" placeholder="Wert" aria-label="Wert der Sperre" />
-          <SubmitButton className="btn">+</SubmitButton>
+          <input
+            type="text"
+            name="value"
+            placeholder="Name oder Link"
+            aria-label="Songname, Interpret, Wort oder Zuschauer"
+            maxLength={200}
+            required
+          />
+          <SubmitButton className="btn" title="Sperre hinzufügen">
+            +
+          </SubmitButton>
         </form>
+
+        {hint && (
+          <p
+            className="badge badge--warn"
+            role="status"
+            style={{
+              display: 'flex',
+              padding: '0.5rem 0.75rem',
+              marginBottom: '0.85rem',
+              textTransform: 'none',
+              letterSpacing: 0,
+            }}
+          >
+            {hint}
+          </p>
+        )}
 
         {entries.length === 0 ? (
           <p className="empty">Nichts gesperrt.</p>
@@ -43,7 +87,7 @@ export function BlocklistPanel({ entries }: { entries: BlocklistRow[] }) {
                 style={{ gridTemplateColumns: 'auto 1fr auto' }}
               >
                 <span className="badge">{KIND_LABEL[entry.kind] ?? entry.kind}</span>
-                <span className="row__title">{entry.label ?? entry.value}</span>
+                <span className="row__title">{describeEntry(entry)}</span>
                 <form action={removeBlockAction}>
                   <input type="hidden" name="id" value={entry.id} />
                   <SubmitButton className="btn btn--tiny btn--ghost" title="Sperre entfernen">
@@ -56,8 +100,10 @@ export function BlocklistPanel({ entries }: { entries: BlocklistRow[] }) {
         )}
 
         <p className="hint" style={{ marginTop: '0.8rem' }}>
-          Im Chat geht das auch: <code>!srblock song</code> sperrt den laufenden Song,
-          <code> !srblock user name</code> einen Zuschauer.
+          Song und Interpret sucht SongPilot bei Spotify – ein Name oder Link genügt. Ein gesperrter
+          Song gilt für jede Veröffentlichung, nicht nur für eine Ausgabe. Im Chat geht das auch:{' '}
+          <code>{prefix}srblock Songname</code> sperrt einen Song, <code>{prefix}srblock song</code>{' '}
+          den laufenden, <code>{prefix}srblock artist Name</code> einen Interpreten.
         </p>
       </div>
     </section>

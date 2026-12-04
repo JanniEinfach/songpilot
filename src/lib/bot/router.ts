@@ -10,6 +10,7 @@ import { isTrustedUser } from '@/lib/db/trust';
 import type { ChannelRow, RequestSource, SettingsRow } from '@/lib/db/types';
 import { replyInChat } from '@/lib/twitch/chat';
 import { errorMessage, log } from '@/lib/util/log';
+import { settle } from '@/lib/util/result';
 
 export type DispatchInput = {
   channel: ChannelRow;
@@ -97,6 +98,15 @@ export async function dispatchMessage(input: DispatchInput): Promise<DispatchOut
     return await deliver(denied('perm.mod_only'));
   }
 
+  // Nacharbeit, die ein Befehl anmeldet (siehe CommandContext.defer).
+  //
+  // Jede Aufgabe wird beim Anmelden sofort mit `settle` umhuellt. Zwischen
+  // Anmelden und Abwarten liegt das Senden der Antwort - also echte
+  // Netzwerkzeit. Scheitert die Aufgabe in dieser Luecke, haette ihr
+  // Versprechen noch keinen Abnehmer, und Node wertet das als unbehandelten
+  // Fehler, der die ganze Funktion beendet.
+  const deferred: Promise<void>[] = [];
+
   const context: CommandContext = {
     channel,
     settings,
@@ -106,6 +116,18 @@ export async function dispatchMessage(input: DispatchInput): Promise<DispatchOut
     messageId: input.messageId,
     source: input.source ?? 'chat',
     tr,
+    defer: (task) => {
+      deferred.push(
+        settle(task).then((result) => {
+          if (result.ok) return;
+          log.warn('bot.command.deferred.failed', {
+            channelId: channel.id,
+            command: parsed.name,
+            error: errorMessage(result.error),
+          });
+        }),
+      );
+    },
   };
 
   let reply: string | null = null;
@@ -120,8 +142,15 @@ export async function dispatchMessage(input: DispatchInput): Promise<DispatchOut
     reply = tr('sr.error');
   }
 
-  if (reply && reply.trim().length > 0) {
-    await replyInChat(channel, settings, reply, input.messageId);
+  try {
+    if (reply && reply.trim().length > 0) {
+      await replyInChat(channel, settings, reply, input.messageId);
+    }
+  } finally {
+    // Erst antworten, dann aufraeumen. Keines dieser Versprechen kann
+    // ablehnen (siehe oben) - ein Fehler in der Nacharbeit stoert also weder
+    // die Antwort noch die uebrige Nacharbeit.
+    await Promise.all(deferred);
   }
 
   return { handled: true, command: parsed.name, reply };

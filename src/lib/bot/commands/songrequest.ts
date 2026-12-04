@@ -16,6 +16,10 @@ export const songRequestCommand: CommandSpec = {
       tr: ctx.tr,
     });
 
+    // Playlist, Player-Anstoss und Protokoll laufen weiter, waehrend die
+    // Antwort schon unterwegs ist.
+    ctx.defer(outcome.settled);
+
     return outcome.reply;
   },
 };

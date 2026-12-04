@@ -1,17 +1,19 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import { env } from '@/env';
 import { requireChannelOrThrow } from '@/lib/auth';
+import { blockByInput } from '@/lib/bot/blocking';
 import { translator } from '@/lib/bot/messages';
 import { addRequest } from '@/lib/bot/request';
 import { encryptSecret } from '@/lib/crypto';
 import { rotateOverlayToken, updateChannel, updateSettings } from '@/lib/db/channels';
 import { deleteBotAccount } from '@/lib/db/bot-account';
 import { endCoop, findChannelForCoop, inviteCoop, respondCoop } from '@/lib/db/coop';
-import { addBlock, removeBlock } from '@/lib/db/misc';
+import { removeBlock } from '@/lib/db/misc';
 import { clearQueue, findItem, promote, setStatus } from '@/lib/db/queue';
 import { addTrustedUser, removeTrustedUser } from '@/lib/db/trust';
 import type { BlockKind, SettingsRow } from '@/lib/db/types';
@@ -126,7 +128,7 @@ export async function addSongAction(form: FormData): Promise<void> {
   const query = text(form, 'query');
   if (query.length === 0) return;
 
-  await addRequest({
+  const outcome = await addRequest({
     channel,
     settings,
     chatter: {
@@ -148,6 +150,10 @@ export async function addSongAction(form: FormData): Promise<void> {
     priority: 5,
     tr: translator(settings.language),
   });
+
+  // Hier gibt es keine Chat-Antwort, die vorgehen muesste: erst wenn der
+  // Player angestossen ist, zeigt das neu geladene Dashboard den Song.
+  await outcome.settled;
 
   refresh();
 }
@@ -312,16 +318,39 @@ export async function saveByoSpotifyAction(form: FormData): Promise<void> {
 
 const blockKinds: BlockKind[] = ['track', 'artist', 'user', 'word'];
 
+/** Anker der Sperrliste - dorthin fuehrt jede Rueckmeldung zurueck. */
+const BLOCKLIST_ANCHOR = 'sperrliste';
+
+/**
+ * Sperre aus dem Dashboard anlegen.
+ *
+ * Geht ueber dieselbe Funktion wie `!srblock` im Chat: ein Songname oder Link
+ * genuegt, SongPilot sucht den Song bzw. Interpreten selbst. Vorher verlangte
+ * dieses Formular eine "Song-ID" und eine "Artist-ID" - Werte, die kein
+ * Streamer kennt. Wer stattdessen den Namen eintrug, bekam einen Eintrag, der
+ * nie gegriffen hat.
+ *
+ * Die Rueckmeldung laeuft ueber die Adresse (`?sperre=...`), wie bei der
+ * Spotify-Verknuepfung auch: so braucht das Formular kein eigenes Skript.
+ */
 export async function addBlockAction(form: FormData): Promise<void> {
   const { channel } = await requireChannelOrThrow();
 
   const kind = text(form, 'kind') as BlockKind;
-  const value = text(form, 'value').replace(/^@/, '');
+  const value = text(form, 'value');
 
   if (!blockKinds.includes(kind) || value.length === 0 || value.length > 200) return;
 
-  await addBlock(channel.id, kind, value, value);
+  const result = await blockByInput(channel, { kind, value });
   refresh();
+
+  // `redirect` beendet die Action - deshalb steht es ausserhalb jedes try.
+  // Ohne Hinweis geht es auf die saubere Adresse zurueck, damit eine alte
+  // Fehlermeldung nach einem erfolgreichen Versuch nicht stehen bleibt.
+  const status =
+    result.status === 'not_found' ? 'nichtgefunden' : result.status === 'no_spotify' ? 'spotify' : null;
+
+  redirect(status ? `${REFRESH_PATH}?sperre=${status}#${BLOCKLIST_ANCHOR}` : `${REFRESH_PATH}#${BLOCKLIST_ANCHOR}`);
 }
 
 export async function removeBlockAction(form: FormData): Promise<void> {

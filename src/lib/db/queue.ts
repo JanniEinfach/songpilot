@@ -280,6 +280,35 @@ export async function revertToQueued(itemId: string): Promise<void> {
   if (result.error) throw new Error(`DB-Fehler (revertToQueued): ${result.error.message}`);
 }
 
+/**
+ * Nimmt wartende Wuensche aus der Queue - z. B. weil ihr Song gerade gesperrt
+ * wurde.
+ *
+ * Die Bedingung auf `queued` steht im UPDATE selbst: ein Eintrag, der in der
+ * Zwischenzeit an Spotify uebergeben wurde, bleibt unangetastet. Ihn als
+ * entfernt zu fuehren waere eine Luege - er laesst sich aus der Spotify-Queue
+ * nicht mehr zurueckholen.
+ */
+export async function removeQueuedItems(
+  channelId: string,
+  itemIds: readonly string[],
+  reason: string,
+): Promise<number> {
+  if (itemIds.length === 0) return 0;
+
+  const now = new Date().toISOString();
+  const result = await db()
+    .from(QUEUE_TABLE)
+    .update({ status: 'removed', removed_at: now, finished_at: now, removed_reason: reason })
+    .eq('channel_id', channelId)
+    .eq('status', 'queued')
+    .in('id', [...itemIds])
+    .select('id');
+
+  if (result.error) throw new Error(`DB-Fehler (removeQueuedItems): ${result.error.message}`);
+  return (result.data ?? []).length;
+}
+
 /** Nur den Zaehler wartender Eintraege holen (fuer Limit-Hinweise). */
 export async function countPending(channelId: string): Promise<number> {
   const result = await db()

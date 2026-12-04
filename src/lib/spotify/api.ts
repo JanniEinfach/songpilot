@@ -65,6 +65,12 @@ export type TrackSummary = {
   durationMs: number;
   explicit: boolean;
   artistIds: string[];
+  /**
+   * Interpreten einzeln. `artistNames` ist nur der zusammengesetzte Text fuer
+   * die Anzeige - an dessen Kommas laesst sich nicht verlaesslich trennen
+   * ("Tyler, The Creator" ist ein Name).
+   */
+  artists: { id: string; name: string }[];
 };
 
 export function toTrackSummary(track: SpotifyTrack): TrackSummary | null {
@@ -83,6 +89,7 @@ export function toTrackSummary(track: SpotifyTrack): TrackSummary | null {
     durationMs: track.duration_ms,
     explicit: track.explicit,
     artistIds: track.artists.map((artist) => artist.id),
+    artists: track.artists.map((artist) => ({ id: artist.id, name: artist.name })),
   };
 }
 
@@ -164,6 +171,32 @@ export async function searchTracks(
   });
   if (!response.ok) return response;
   return ok(response.value?.tracks?.items ?? []);
+}
+
+export type SpotifyArtist = { id: string; name: string };
+
+/** Interpreten suchen - gebraucht, um `!srblock artist <name>` aufzuloesen. */
+export async function searchArtists(
+  channel: ChannelRow,
+  query: string,
+): Promise<Result<SpotifyArtist[], HttpError>> {
+  const response = await call<{ artists?: { items: SpotifyArtist[] } }>(channel, '/search', {
+    query: { q: query, type: 'artist', limit: '5' },
+  });
+  if (!response.ok) return response;
+
+  const items = response.value?.artists?.items ?? [];
+  return ok(items.filter((artist) => Boolean(artist?.id && artist.name)));
+}
+
+export async function getArtist(
+  channel: ChannelRow,
+  artistId: string,
+): Promise<Result<SpotifyArtist, HttpError>> {
+  const response = await call<SpotifyArtist>(channel, `/artists/${encodeURIComponent(artistId)}`);
+  if (!response.ok) return response;
+  if (!response.value?.id) return err({ status: 404, message: 'Interpret nicht gefunden.' });
+  return ok({ id: response.value.id, name: response.value.name });
 }
 
 // ---------------------------------------------------------------------------

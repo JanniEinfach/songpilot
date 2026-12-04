@@ -89,6 +89,7 @@ export default async function DashboardPage({
   const query = await searchParams;
   const spotifyStatus = typeof query.spotify === 'string' ? query.spotify : null;
   const botStatus = typeof query.bot === 'string' ? query.bot : null;
+  const blockStatus = typeof query.sperre === 'string' ? query.sperre : null;
 
   // Das offene Dashboard treibt den Player-Sync mit an - genau wie das
   // OBS-Overlay. Der LivePoller rendert alle paar Sekunden neu; die
@@ -202,7 +203,11 @@ export default async function DashboardPage({
             trackCount={playlistTracks}
             spotifyConnected={Boolean(channel.spotify_refresh_token_enc)}
           />
-          <BlocklistPanel entries={blocklist} />
+          <BlocklistPanel
+            entries={blocklist}
+            status={blockStatus}
+            prefix={settings.command_prefix}
+          />
           <TrustedPanel users={trustedUsers} prefix={settings.command_prefix} />
           <CoopPanel session={coopSession} partner={coopPartner} />
         </div>

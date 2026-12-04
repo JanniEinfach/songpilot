@@ -37,15 +37,21 @@ export function sanitizeChatInput(text: string): string {
 }
 
 /**
- * Normalisiert fuer Vergleiche (Wortfilter, Duplikate).
+ * Normalisiert fuer Vergleiche (Wortfilter, Sperrliste).
  *
  * Satzzeichen werden zu Leerzeichen, nicht geloescht: sonst wuerde
  * "Hoellen-Song" zu "hoellensong" und der Filter "hoellen song" greift nicht.
+ *
+ * Akzente und Umlautpunkte fallen dagegen ersatzlos weg. NFKD zerlegt "ö" in
+ * "o" plus ein eigenes Zeichen fuer die Punkte; wurde das wie ein Satzzeichen
+ * zum Leerzeichen, zerriss es das Wort - aus "Motörhead" wurde "moto rhead",
+ * und ein Wortfilter "motorhead" griff nie.
  */
 export function normalizeForCompare(text: string): string {
   return text
     .toLowerCase()
     .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
     .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();

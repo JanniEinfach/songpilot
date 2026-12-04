@@ -1,13 +1,13 @@
 import 'server-only';
 
+import { parseBlockArgs } from '@/lib/bot/block-rules';
+import { blockByInput, unblockByInput } from '@/lib/bot/blocking';
 import type { CommandSpec } from '@/lib/bot/context';
 import { hasModPowers } from '@/lib/bot/permissions';
 import { updateSettings } from '@/lib/db/channels';
-import { addBlock, removeBlockByValue } from '@/lib/db/misc';
-import { clearQueue, findPlaying } from '@/lib/db/queue';
-import type { BlockKind } from '@/lib/db/types';
+import { clearQueue } from '@/lib/db/queue';
 import { log } from '@/lib/util/log';
-import { clampInt } from '@/lib/util/misc';
+import { clampInt, truncate } from '@/lib/util/misc';
 
 /**
  * Haelt fest, WER die Song-Requests an- oder abgeschaltet hat.
@@ -72,97 +72,102 @@ export const clearQueueCommand: CommandSpec = {
   },
 };
 
-const BLOCK_KINDS: Record<string, BlockKind> = {
-  song: 'track',
-  track: 'track',
-  artist: 'artist',
-  künstler: 'artist',
-  kuenstler: 'artist',
-  user: 'user',
-  nutzer: 'user',
-  word: 'word',
-  wort: 'word',
-};
+/** Laengster Suchtext, der in einer Chat-Antwort wiederholt wird. */
+const ECHO_MAX = 80;
 
 /**
- * `!srblock song` blockt den laufenden Song.
- * `!srblock artist` blockt dessen Interpreten.
- * `!srblock user <name>` sperrt einen Zuschauer.
- * `!srblock word <wort>` filtert nach Text.
+ * `!srblock <Song oder Link>`   sucht den Song und sperrt ihn
+ * `!srblock song`               sperrt den laufenden Song
+ * `!srblock artist [Name]`      sperrt einen Interpreten (ohne Name: den laufenden)
+ * `!srblock user <Name>`        sperrt einen Zuschauer
+ * `!srblock word <Wort>`        filtert nach Text in Titel und Interpret
+ *
+ * Die Art vorne ist freiwillig. Frueher war sie Pflicht, und
+ * `!srblock Deepthroat cupcakKe` lieferte nur den Hilfetext - mitten im
+ * Stream, waehrend der Song lief.
  */
 export const blockCommand: CommandSpec = {
   names: ['srblock', 'blocksong', 'bansong'],
   modOnly: true,
   handler: async (ctx) => {
-    const kindRaw = (ctx.args[0] ?? '').toLowerCase();
-    const kind = BLOCK_KINDS[kindRaw];
-    if (!kind) return ctx.tr('block.usage', { prefix: ctx.settings.command_prefix });
+    const prefix = ctx.settings.command_prefix;
+    const result = await blockByInput(ctx.channel, parseBlockArgs(ctx.args, ctx.rest));
 
-    const value = ctx.args.slice(1).join(' ').trim();
+    const swept = (count: number) => (count > 0 ? ctx.tr('block.swept', { count }) : '');
 
-    if (kind === 'track' || kind === 'artist') {
-      // Ohne Argument: den laufenden Song bzw. Interpreten sperren.
-      const playing = await findPlaying(ctx.channel.id);
-      if (value.length === 0) {
-        if (!playing) return ctx.tr('skip.nothing');
-        if (kind === 'track') {
-          await addBlock(ctx.channel.id, 'track', playing.track_id, playing.track_name);
-          return ctx.tr('block.added', { value: playing.track_name });
-        }
-        // Interpreten-IDs stehen in der Queue nicht, daher als Wortfilter.
-        await addBlock(ctx.channel.id, 'word', playing.artist_names, playing.artist_names);
-        return ctx.tr('block.added', { value: playing.artist_names });
-      }
-
-      await addBlock(ctx.channel.id, 'word', value, value);
-      return ctx.tr('block.added', { value });
+    switch (result.status) {
+      case 'track':
+        // Ohne Interpreten (Rueckfall ohne Spotify-Antwort) wuerde im Satz
+        // eine Luecke stehen - dann lieber die allgemeine Bestaetigung.
+        return result.artist.length > 0
+          ? ctx.tr('block.added_track', {
+              title: result.title,
+              artist: result.artist,
+              removed: swept(result.removed),
+            })
+          : ctx.tr('block.added', { value: result.title });
+      case 'artist':
+        return ctx.tr('block.added_artist', {
+          artist: result.artist,
+          removed: swept(result.removed),
+        });
+      case 'user':
+      case 'word':
+        return ctx.tr('block.added', { value: result.value });
+      case 'usage':
+        return ctx.tr('block.usage', { prefix });
+      case 'nothing_playing':
+        return ctx.tr('block.nothing_playing', { prefix });
+      case 'no_spotify':
+        return ctx.tr('sr.no_spotify', { broadcaster: ctx.channel.twitch_login });
+      case 'not_found':
+        return ctx.tr('block.not_found', { query: truncate(result.query, ECHO_MAX), prefix });
     }
-
-    if (value.length === 0) return ctx.tr('block.usage', { prefix: ctx.settings.command_prefix });
-
-    const clean = value.replace(/^@/, '');
-    await addBlock(ctx.channel.id, kind, clean, clean);
-    return ctx.tr('block.added', { value: clean });
   },
 };
 
+/** `!srunblock <Song, Interpret, Zuschauer oder Wort>` - die Art ist freiwillig. */
 export const unblockCommand: CommandSpec = {
   names: ['srunblock', 'unbansong'],
   modOnly: true,
   handler: async (ctx) => {
-    const kindRaw = (ctx.args[0] ?? '').toLowerCase();
-    const kind = BLOCK_KINDS[kindRaw];
-    const value = ctx.args.slice(1).join(' ').trim().replace(/^@/, '');
+    const result = await unblockByInput(ctx.channel, parseBlockArgs(ctx.args, ctx.rest));
 
-    if (!kind || value.length === 0) {
-      return ctx.tr('block.usage', { prefix: ctx.settings.command_prefix });
+    switch (result.status) {
+      case 'removed':
+        return ctx.tr('block.removed', { value: truncate(result.labels.join(', '), 200) });
+      case 'ambiguous':
+        return ctx.tr('unblock.ambiguous', {
+          items: truncate(result.labels.map((label) => `"${label}"`).join(', '), 300),
+        });
+      case 'none':
+        return ctx.tr('block.none', { value: truncate(result.query, ECHO_MAX) });
+      case 'usage':
+        return ctx.tr('unblock.usage', { prefix: ctx.settings.command_prefix });
     }
-
-    let removed = await removeBlockByValue(ctx.channel.id, kind, value);
-    if (removed === 0 && (kind === 'artist' || kind === 'track')) {
-      removed = await removeBlockByValue(ctx.channel.id, 'word', value);
-    }
-
-    return removed > 0 ? ctx.tr('block.removed', { value }) : ctx.tr('block.none', { value });
   },
 };
 
-const LIMIT_KEYS = {
-  user: { column: 'max_requests_per_user', min: 0, max: 50 },
-  queue: { column: 'max_queue_length', min: 0, max: 500 },
-  cooldown: { column: 'cooldown_seconds', min: 0, max: 3600 },
-  length: { column: 'max_song_seconds', min: 30, max: 3600 },
-  duplicate: { column: 'duplicate_window_minutes', min: 0, max: 10080 },
-  votes: { column: 'vote_skip_votes', min: 1, max: 1000 },
-} as const;
+/**
+ * Bewusst eine Map: bei einem Objekt waere `LIMIT_KEYS['constructor']` ein
+ * Treffer, weil jedes Objekt diese Eigenschaft erbt.
+ */
+const LIMIT_KEYS = new Map<string, { column: string; min: number; max: number }>([
+  ['user', { column: 'max_requests_per_user', min: 0, max: 50 }],
+  ['queue', { column: 'max_queue_length', min: 0, max: 500 }],
+  ['cooldown', { column: 'cooldown_seconds', min: 0, max: 3600 }],
+  ['length', { column: 'max_song_seconds', min: 30, max: 3600 }],
+  ['duplicate', { column: 'duplicate_window_minutes', min: 0, max: 10080 }],
+  ['votes', { column: 'vote_skip_votes', min: 1, max: 1000 }],
+]);
 
 /** `!srlimit user 3` etc. – nur Broadcaster/Mods. */
 export const limitCommand: CommandSpec = {
   names: ['srlimit', 'srset'],
   modOnly: true,
   handler: async (ctx) => {
-    const key = (ctx.args[0] ?? '').toLowerCase() as keyof typeof LIMIT_KEYS;
-    const spec = LIMIT_KEYS[key];
+    const key = (ctx.args[0] ?? '').toLowerCase();
+    const spec = LIMIT_KEYS.get(key);
     const raw = ctx.args[1];
 
     if (!spec || !raw || !/^\d{1,5}$/.test(raw)) {

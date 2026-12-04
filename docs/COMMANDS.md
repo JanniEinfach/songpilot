@@ -166,21 +166,54 @@ Schaltet Song-Requests an oder aus. Wirkt sofort und ist auch im Dashboard sicht
 ### `!clearqueue`
 Aliase: `!srclear` · `!queueclear`
 
-### `!srblock <art> [wert]`
+### `!srblock <song>`
 Aliase: `!blocksong` · `!bansong`
 
 ```
-!srblock song                laufenden Song sperren
-!srblock artist              Interpret des laufenden Songs sperren
-!srblock user pöbler123      Zuschauer sperren
-!srblock word nightcore      Wortfilter auf Titel und Interpret
+!srblock Deepthroat cupcakKe         Song suchen und sperren (wie bei !sr)
+!srblock https://open.spotify.com/track/…   Song per Link sperren - jeder Dienst geht
+!srblock song                        laufenden Song sperren
+!srblock artist CupcakKe             Interpret sperren (Name oder Spotify-Link)
+!srblock artist                      ersten Interpreten des laufenden Songs sperren
+!srblock user pöbler123              Zuschauer sperren
+!srblock word nightcore              Wortfilter auf Titel und Interpret
 ```
 
-Ohne Wert beziehen sich `song` und `artist` auf das, was gerade läuft.
-Deutsche Arten funktionieren ebenfalls: `künstler`, `nutzer`, `wort`.
+Die Art vorne (`song`, `artist`, `user`, `word`) ist freiwillig. Ohne sie ist
+alles hinter dem Befehl der Suchtext für einen Song – genau so, wie man es bei
+`!sr` tippen würde. Deutsche Arten funktionieren ebenfalls: `künstler`,
+`nutzer`, `wort`.
 
-### `!srunblock <art> <wert>`
+**Was dabei passiert**
+
+- Die Antwort nennt, was tatsächlich gesperrt wurde:
+  `🚫 "Deepthroat" – CupcakKe ist gesperrt.` Landet die Suche beim falschen
+  Song, sieht man es sofort und nimmt es mit `!srunblock` zurück.
+- Ein gesperrter Song gilt für **jede Veröffentlichung**. Derselbe Song liegt
+  bei Spotify als Single, auf dem Album und in der Deluxe-Ausgabe – jedes Mal
+  mit einer anderen ID. Gemerkt werden deshalb Titel und Interpret, nicht die
+  ID; Zusätze wie `(Remastered)` oder `- Radio Edit` spielen keine Rolle.
+- Wartende Wünsche, die unter die neue Sperre fallen, fliegen aus der Queue.
+  Die Antwort sagt, wie viele es waren. Der eine Song, der schon bei Spotify
+  liegt, lässt sich dort nicht mehr entfernen – dafür gibt es `!skip`.
+- Findet Spotify nichts, wird **nichts** gesperrt, und die Antwort sagt das.
+
+Ein Wortfilter (`word`) greift auf Titel **und** Interpret und ist bewusst
+grob: `nightcore` sperrt alles, in dem das Wort vorkommt.
+
+### `!srunblock <eintrag>`
 Alias: `!unbansong`
+
+```
+!srunblock Deepthroat cupcakKe       dieselben Worte wie beim Sperren
+!srunblock cupcakke                  Interpret
+!srunblock user pöbler123            Zuschauer
+!srunblock word nightcore            Wortfilter
+```
+
+Auch hier ist die Art freiwillig. Passen mehrere Einträge auf die Eingabe,
+fragt SongPilot nach, statt zu raten. Wortfilter und Zuschauer werden nur bei
+genauer Übereinstimmung entfernt.
 
 ### `!playlistneu` · `!playliston` · `!playlistoff`
 Aliase: `!playlistnew` · `!newplaylist` · `!plneu` · `!plon` · `!ploff`

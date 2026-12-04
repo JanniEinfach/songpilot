@@ -23,6 +23,15 @@ export type CommandContext = {
   messageId: string | null;
   source: RequestSource;
   tr: Translator;
+  /**
+   * Meldet Arbeit an, die erst NACH der Chat-Antwort fertig werden muss
+   * (Stream-Playlist befuellen, Player anstossen).
+   *
+   * Der Router schickt zuerst die Antwort und wartet danach auf alles, was
+   * hier angemeldet wurde. So sieht der Zuschauer seine Bestaetigung sofort,
+   * und trotzdem geht nichts verloren, weil die Funktion vorzeitig endet.
+   */
+  defer: (task: Promise<unknown>) => void;
 };
 
 /** `null` bedeutet: keine Chat-Antwort senden. */

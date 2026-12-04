@@ -90,9 +90,17 @@ const de = {
   'pause.done': '⏸ Pausiert.',
 
   'block.added': '🚫 "{value}" zur Sperrliste hinzugefügt.',
+  'block.added_track': '🚫 "{title}" – {artist} ist gesperrt.{removed}',
+  'block.added_artist': '🚫 {artist} ist gesperrt – Songs von {artist} werden abgelehnt.{removed}',
+  // Wird an die Bestaetigung gehaengt, wenn wartende Wuensche betroffen waren.
+  'block.swept': ' {count}× aus der Queue genommen.',
+  'block.not_found': 'Zu "{query}" habe ich keinen Song gefunden – nichts gesperrt. Ein Stichwort sperrst du mit {prefix}srblock word <Wort>.',
+  'block.nothing_playing': 'Gerade läuft kein Song, den ich sperren könnte. Mit Namen geht es so: {prefix}srblock <Song>',
   'block.removed': '✅ "{value}" von der Sperrliste entfernt.',
-  'block.usage': 'So gehts: {prefix}srblock song|artist|user <Wert>',
+  'block.usage': 'So gehts: {prefix}srblock <Song oder Link> · {prefix}srblock artist <Name> · {prefix}srblock user <Name> · {prefix}srblock word <Wort> · {prefix}srblock song sperrt, was gerade läuft.',
   'block.none': '"{value}" stand nicht auf der Sperrliste.',
+  'unblock.usage': 'So gehts: {prefix}srunblock <Song, Interpret, Zuschauer oder Wort> – so, wie es auf der Sperrliste steht.',
+  'unblock.ambiguous': 'Da passen mehrere Einträge: {items}. Bitte genauer angeben.',
 
   'trust.usage': 'So gehts: {prefix}srtrust <name> – der/die darf danach die Mod-Befehle nutzen.',
   'trust.added': '🤝 @{user} darf jetzt die Mod-Befehle von SongPilot nutzen.',
@@ -105,7 +113,7 @@ const de = {
   'trust.list_empty': 'Es ist niemand zusätzlich freigeschaltet.',
 
   'limit.done': '⚙ Limit gesetzt: {key} = {value}.',
-  'limit.usage': 'So gehts: {prefix}srlimit user|queue|cooldown|length <Zahl>',
+  'limit.usage': 'So gehts: {prefix}srlimit user|queue|cooldown|length|duplicate|votes <Zahl>',
 
   'help.viewer': '🎵 {prefix}sr <Song> · {prefix}song · {prefix}queue · {prefix}playlist · {prefix}mysongs · {prefix}wrongsong{voteskip}',
   'help.mod': '🛠 Mods: {prefix}skip · {prefix}sron/{prefix}sroff · {prefix}clearqueue · {prefix}srblock · {prefix}srlimit · {prefix}playlistneu',
@@ -202,9 +210,16 @@ const en: Record<MessageKey, string> = {
   'pause.done': '⏸ Paused.',
 
   'block.added': '🚫 Added "{value}" to the block list.',
+  'block.added_track': '🚫 "{title}" – {artist} is blocked.{removed}',
+  'block.added_artist': '🚫 {artist} is blocked – songs by {artist} will be rejected.{removed}',
+  'block.swept': ' Removed {count}× from the queue.',
+  'block.not_found': 'Found no song for "{query}" – nothing blocked. Block a keyword with {prefix}srblock word <word>.',
+  'block.nothing_playing': 'No song is playing that I could block. By name it works like this: {prefix}srblock <song>',
   'block.removed': '✅ Removed "{value}" from the block list.',
-  'block.usage': 'Usage: {prefix}srblock song|artist|user <value>',
+  'block.usage': 'Usage: {prefix}srblock <song or link> · {prefix}srblock artist <name> · {prefix}srblock user <name> · {prefix}srblock word <word> · {prefix}srblock song blocks what is playing.',
   'block.none': '"{value}" was not on the block list.',
+  'unblock.usage': 'Usage: {prefix}srunblock <song, artist, viewer or word> – as it appears on the block list.',
+  'unblock.ambiguous': 'Several entries match: {items}. Please be more specific.',
 
   'trust.usage': 'Usage: {prefix}srtrust <name> – they can then use the mod commands.',
   'trust.added': '🤝 @{user} can now use the SongPilot mod commands.',
@@ -217,7 +232,7 @@ const en: Record<MessageKey, string> = {
   'trust.list_empty': 'Nobody is additionally trusted.',
 
   'limit.done': '⚙ Limit updated: {key} = {value}.',
-  'limit.usage': 'Usage: {prefix}srlimit user|queue|cooldown|length <number>',
+  'limit.usage': 'Usage: {prefix}srlimit user|queue|cooldown|length|duplicate|votes <number>',
 
   'help.viewer': '🎵 {prefix}sr <song> · {prefix}song · {prefix}queue · {prefix}playlist · {prefix}mysongs · {prefix}wrongsong{voteskip}',
   'help.mod': '🛠 Mods: {prefix}skip · {prefix}sron/{prefix}sroff · {prefix}clearqueue · {prefix}srblock · {prefix}srlimit · {prefix}playlistneu',
