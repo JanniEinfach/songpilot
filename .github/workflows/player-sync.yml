@@ -18,8 +18,10 @@
 #   2. Den `schedule`-Block unten einkommentieren.
 #
 # KOSTEN - bitte vor jeder Aenderung des Intervalls nachrechnen:
-#   GitHub rundet JEDEN Lauf auf volle Minuten auf, auch wenn er 14 s dauert.
-#   Privates Repo, kostenloser Tarif: 2000 Minuten im Monat.
+#   Oeffentliche Repos (wie dieses und jeder Fork davon) haben unbegrenzte
+#   Actions-Minuten. Nur in einem PRIVATEN Repo gilt das Kontingent des
+#   kostenlosen Tarifs (2000 Minuten im Monat), und GitHub rundet jeden Lauf
+#   auf volle Minuten auf:
 #
 #     alle 15 min -> 96 Laeufe/Tag -> 2880 Min/Monat  -> REICHT NICHT
 #     alle 30 min -> 48 Laeufe/Tag -> 1440 Min/Monat  -> passt, mit Luft fuer CI
@@ -28,9 +30,10 @@
 #   nichts mehr deployen. Deshalb bewusst konservativ.
 #
 # Wer es feiner braucht: ein externer Monitor (z. B. cron-job.org, kostenlos,
-# Minutentakt) ruft dieselbe URL mit demselben Header auf und verbraucht keine
-# Actions-Minuten. Oder das Repo oeffentlich machen - dann sind die Minuten
-# unbegrenzt.
+# Minutentakt) ruft dieselbe URL mit demselben Header auf.
+#
+# Forks: Fehlen APP_URL oder CRON_SECRET, meldet sich der Lauf mit einem
+# Hinweis ab, statt alle 30 Minuten als Fehler aufzutauchen.
 # ---------------------------------------------------------------------------
 name: Player-Sync
 
@@ -42,6 +45,10 @@ on:
     # den Fall ab, dass ein Kanal Songs in der Warteschlange hat, aber gerade
     # niemand schreibt - dann bewegt sich sonst nichts.
     - cron: '*/30 * * * *'
+
+# Braucht nicht einmal den Code - nur die beiden Secrets.
+permissions:
+  contents: read
 
 concurrency:
   group: player-sync
@@ -58,8 +65,8 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
-            echo "APP_URL oder CRON_SECRET fehlt - siehe Kommentar in dieser Datei."
-            exit 1
+            echo "::notice::APP_URL oder CRON_SECRET fehlt - Lauf uebersprungen (siehe Kommentar in dieser Datei)."
+            exit 0
           fi
           code=$(curl -s -o response.json -w '%{http_code}' \
             -H "Authorization: Bearer $CRON_SECRET" \

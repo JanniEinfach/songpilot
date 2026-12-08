@@ -1,17 +1,23 @@
 # ---------------------------------------------------------------------------
 # CI und Deployment
 #
-# Warum hier und nicht ueber die Vercel-Git-Integration?
-# Die Vercel-GitHub-App hat keinen Zugriff auf dieses private Repo, und
-# `vercel git connect` braucht eine interaktive Anmeldung. Der Weg ueber
-# Actions hat ohnehin einen Vorteil: Typecheck, Lint und Tests sind ein
-# echtes Gate - ein roter Test deployt nicht.
+# Warum das Deployment hier laeuft und nicht ueber die Vercel-Git-Integration:
+# Typecheck, Lint und Tests sind so ein echtes Gate - ein roter Test deployt
+# nicht.
 #
 # Benoetigte Repository-Secrets (Settings -> Secrets and variables -> Actions):
 #   VERCEL_TOKEN       Access-Token mit Zugriff auf das Projekt
 #   VERCEL_ORG_ID      team_... bzw. Account-ID
 #   VERCEL_PROJECT_ID  prj_...
 #   APP_URL            https://songpilot.vercel.app  (fuer den Smoke-Test)
+#
+# Forks: Ohne VERCEL_TOKEN laufen nur die Pruefungen, der Deploy-Job meldet
+# sich mit einem Hinweis ab statt rot zu werden. Wer seine eigene Instanz
+# ueber die Vercel-Git-Integration deployt (siehe docs/SELBST-HOSTEN.md),
+# braucht hier nichts einzutragen.
+#
+# Sicherheit: Pull Requests aus Forks bekommen von GitHub weder Secrets noch
+# Schreibrechte, und der Deploy-Job laeuft fuer Pull Requests gar nicht.
 # ---------------------------------------------------------------------------
 name: CI und Deploy
 
@@ -20,6 +26,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+
+# Der Workflow liest nur den Code. Alles darueber hinaus muesste hier
+# ausdruecklich freigegeben werden.
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -76,19 +87,29 @@ jobs:
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      # Nur zur Pruefung, ob ueberhaupt deployt werden soll (siehe Kopf).
+      HAS_VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
     steps:
+      - name: Kein VERCEL_TOKEN - Deployment uebersprungen
+        if: env.HAS_VERCEL_TOKEN != 'true'
+        run: echo "::notice::Kein VERCEL_TOKEN hinterlegt - nur Pruefungen, kein Deployment (z. B. in einem Fork)."
+
       - uses: actions/checkout@v4
+        if: env.HAS_VERCEL_TOKEN == 'true'
 
       - uses: actions/setup-node@v4
+        if: env.HAS_VERCEL_TOKEN == 'true'
         with:
           node-version: 22
 
       - name: Nach Vercel deployen
+        if: env.HAS_VERCEL_TOKEN == 'true'
         run: npx --yes vercel@59 deploy --prod --yes --token="$VERCEL_TOKEN"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
       - name: Smoke-Test gegen die Live-URL
+        if: env.HAS_VERCEL_TOKEN == 'true'
         env:
           APP_URL: ${{ secrets.APP_URL }}
         run: |
