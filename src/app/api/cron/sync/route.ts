@@ -30,6 +30,13 @@ export async function GET(request: NextRequest) {
     if (!safeCompare(header, expected)) {
       return new Response('forbidden', { status: 403 });
     }
+  } else if (env.isProduction) {
+    // Frueher lief der Endpunkt ohne CRON_SECRET fuer jeden offen - jeder
+    // konnte so beliebig oft Spotify- und Datenbankarbeit fuer bis zu 20 Kanaele
+    // ausloesen. Im Betrieb lieber gar nicht als ungeschuetzt. Lokal mit
+    // `npm run dev` bleibt er ohne Secret aufrufbar.
+    log.error('cron.secret.missing');
+    return new Response('CRON_SECRET fehlt - siehe docs/SELBST-HOSTEN.md', { status: 503 });
   }
 
   const started = Date.now();

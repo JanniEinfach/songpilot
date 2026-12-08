@@ -28,7 +28,14 @@ INTERNAL_API_SECRET=dasselbe_wie_in_vercel \
 node worker/index.mjs
 ```
 
-Keine npm-Abhaengigkeiten, benoetigt Node >= 20.
+Lokal neben `npm start` (liest `APP_URL` und `INTERNAL_API_SECRET` aus
+`.env.local`, siehe [docs/SELBST-HOSTEN.md](../docs/SELBST-HOSTEN.md), Weg C):
+
+```bash
+npm run worker:local
+```
+
+Keine npm-Abhaengigkeiten, benoetigt Node >= 22 (eingebautes WebSocket).
 
 ## Als Dienst betreiben
 

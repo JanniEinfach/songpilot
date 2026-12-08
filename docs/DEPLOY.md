@@ -1,19 +1,21 @@
 # Deployment (Vercel + Supabase)
 
+> Du willst SongPilot nur für dich (oder ein paar Freunde) betreiben? Dann ist
+> **[SELBST-HOSTEN.md](SELBST-HOSTEN.md)** der kürzere Weg. Diese Datei vertieft
+> den Betrieb einer Instanz für viele Kanäle: Regionen, Cron, Worker, Kosten.
+
 ---
 
 ## 1. Repository nach Vercel
 
-```bash
-git init
-git add .
-git commit -m "feat: SongPilot"
-git remote add origin git@github.com:<user>/songpilot.git
-git push -u origin main
-```
+Das Repo (bzw. deinen Fork) auf [vercel.com/new](https://vercel.com/new)
+importieren. Framework wird als Next.js erkannt, Build-Befehl und
+Output-Verzeichnis bleiben Standard.
 
-Auf [vercel.com/new](https://vercel.com/new) importieren. Framework wird als
-Next.js erkannt, Build-Befehl und Output-Verzeichnis bleiben Standard.
+Alternativ deployt `.github/workflows/ci.yml` per Vercel-CLI, sobald die
+Secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID` und `VERCEL_PROJECT_ID` hinterlegt sind –
+dann nur, wenn Typecheck, Lint und Tests grün sind. Ohne `VERCEL_TOKEN` laufen
+dort nur die Prüfungen.
 
 ---
 
@@ -145,9 +147,17 @@ Transaktion aus, merkt sich Name und Checksumme in `_songpilot_migrations` und
 ueberspringt unveraenderte Dateien. Am Ende zaehlt er Tabellen und
 `sp_*`-Funktionen als Funktionstest.
 
-Alternativ ohne jede Zugangsdaten: `supabase/_all-migrations.sql` erzeugen
-(aus den Migrationsdateien zusammengesetzt) und komplett im Supabase-SQL-Editor
-ausfuehren.
+Alternativ ohne jede Zugangsdaten: `npm run db:bundle` erzeugt
+`supabase/_all-migrations.sql` (alle Migrationsdateien in einer Datei). Den
+Inhalt komplett im Supabase-SQL-Editor ausfuehren.
+
+### Tabellenrechte (Supabase seit 2026)
+
+Supabase gibt neue Tabellen nicht mehr automatisch fuer die API-Rollen frei
+("Automatically expose new tables"). Die Migrationen vergeben die Rechte fuer
+`service_role` deshalb selbst (`20261208000000_service_role_grants.sql`).
+**Wer eine neue Tabelle anlegt, vergibt die Rechte in derselben Migration** -
+`tests/db-bundle.test.ts` schlaegt sonst fehl.
 
 ### Prefix der Integration ist egal
 
@@ -232,13 +242,14 @@ Header: Authorization: Bearer <CRON_SECRET>
 ```
 
 **B) Beiliegender GitHub-Actions-Workflow**
-`.github/workflows/player-sync.yml` ist vorbereitet. Einschalten:
-1. Repo → *Settings → Secrets and variables → Actions*:
-   `APP_URL` und `CRON_SECRET` hinterlegen
-2. Im Workflow den `schedule`-Block einkommentieren
+`.github/workflows/player-sync.yml` laeuft alle 30 Minuten. Damit er etwas tut:
+Repo → *Settings → Secrets and variables → Actions* → `APP_URL` und
+`CRON_SECRET` hinterlegen. Ohne die beiden ueberspringt er sich mit einem
+Hinweis (in einem Fork muessen Actions ausserdem erst eingeschaltet werden).
 
-Achtung: auf privaten Repos zaehlt das gegen die kostenlosen Actions-Minuten
-(alle 15 Minuten sind ~96 Laeufe/Tag).
+Achtung: in einem **privaten** Repo zaehlt das gegen die kostenlosen
+Actions-Minuten (Rechnung im Kopf der Workflow-Datei). Oeffentliche Repos
+haben unbegrenzte Minuten.
 
 **C) Lokal per Aufgabenplanung / systemd-Timer**
 ```bash
@@ -307,7 +318,7 @@ Linux-Idealbaum nicht erzeugen.
 
 Mit `npm install` respektiert npm das Lockfile fuer alles, was passt, und
 ergaenzt nur die Plattform-Luecken. Die eigentliche Absicherung der Pipeline
-sind ohnehin Typecheck, Lint und die 563 Tests - die laufen vor jedem Deploy
+sind ohnehin Typecheck, Lint und die Tests - die laufen vor jedem Deploy
 und blockieren ihn im Fehlerfall.
 
 Wer echte `npm ci`-Strenge will, muesste das Lockfile auf Linux erzeugen (etwa
@@ -323,4 +334,5 @@ npm install
 npm run typecheck && npm test && npm run build   # lokal prüfen
 git push                                         # Vercel baut automatisch
 npm run db:push                                  # nur falls neue Migrationen dabei sind
+# ohne CLI: npm run db:bundle und die Datei im SQL-Editor ausfuehren (gefahrlos)
 ```

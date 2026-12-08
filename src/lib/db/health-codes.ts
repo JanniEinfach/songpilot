@@ -55,13 +55,13 @@ export function classifyDatabaseError(message: string): DatabaseHealthCode {
 export const DATABASE_HINTS: Record<DatabaseHealthCode, string> = {
   ok: 'Verbindung, Schema und Funktionen sind in Ordnung.',
   schema_missing:
-    'Verbindung steht, aber die Tabellen fehlen. Migrationen einspielen: npm run db:migrate (siehe docs/DEPLOY.md, Abschnitt 4).',
+    'Verbindung steht, aber die Tabellen fehlen. Migrationen einspielen: npm run db:bundle und die Datei im Supabase-SQL-Editor ausfuehren, oder npm run db:migrate (siehe docs/SELBST-HOSTEN.md, Datenbank).',
   functions_missing:
-    'Tabellen sind da, aber die sp_*-Funktionen fehlen. Die zweite Migration wurde nicht angewendet.',
+    'Tabellen sind da, aber die sp_*-Funktionen fehlen. Nicht alle Migrationen wurden angewendet (siehe docs/SELBST-HOSTEN.md, Datenbank).',
   key_rejected:
-    'Supabase lehnt den Service-Key ab. SUPABASE_SERVICE_ROLE_KEY pruefen (nicht den anon-Key verwenden).',
+    'Supabase verweigert den Zugriff. Entweder ist SUPABASE_SERVICE_ROLE_KEY falsch (nicht den anon- oder publishable-Key verwenden), oder den Tabellen fehlen die Rechte fuer service_role - dann die Migrationen in der aktuellen Version erneut einspielen.',
   config_missing:
-    'Supabase-URL oder Service-Key fehlt in der Umgebung. Siehe docs/SETUP.md, Abschnitt 2.',
+    'Supabase-URL oder Service-Key fehlt in der Umgebung. Siehe docs/SELBST-HOSTEN.md, Datenbank.',
   unreachable: 'Supabase ist nicht erreichbar.',
 };
 

@@ -9,7 +9,7 @@ function required(name: string): string {
   const value = process.env[name];
   if (!value || value.trim().length === 0) {
     throw new Error(
-      `Umgebungsvariable ${name} fehlt. Siehe .env.example und docs/SETUP.md.`,
+      `Umgebungsvariable ${name} fehlt. Siehe .env.example und docs/SELBST-HOSTEN.md.`,
     );
   }
   return value.trim();
@@ -74,7 +74,7 @@ function resolveSupabase(candidates: string[], label: string): string {
   throw new Error(
     `${label} fehlt. Erwartet wird eine dieser Variablen: ${candidates
       .map((name) => (name.startsWith('_') ? `<PREFIX>${name}` : name))
-      .join(', ')}. Siehe docs/SETUP.md.`,
+      .join(', ')}. Siehe docs/SELBST-HOSTEN.md.`,
   );
 }
 
@@ -138,11 +138,44 @@ export const env = {
   get ownerTwitchLogin() {
     return optional('OWNER_TWITCH_LOGIN')?.toLowerCase();
   },
+  /**
+   * Zugangsliste fuer eine private Instanz: Twitch-Logins, getrennt durch
+   * Komma oder Leerzeichen. Nicht gesetzt = jede:r darf sich anmelden.
+   */
+  get allowedTwitchLogins(): string[] | null {
+    const raw = optional('ALLOWED_TWITCH_LOGINS');
+    if (!raw) return null;
+
+    const logins = raw
+      .split(/[\s,;]+/)
+      .map((entry) => entry.trim().replace(/^@/, '').toLowerCase())
+      .filter((entry) => entry.length > 0);
+
+    return logins.length > 0 ? logins : null;
+  },
 
   get isProduction() {
     return process.env.NODE_ENV === 'production';
   },
 } as const;
+
+/**
+ * Darf sich dieser Twitch-Account an der Instanz anmelden?
+ *
+ * Ohne ALLOWED_TWITCH_LOGINS: ja, jede:r (oeffentlicher Betrieb). Mit Liste:
+ * nur die genannten Logins - und immer der Betreiber (OWNER_TWITCH_LOGIN),
+ * damit er sich nicht versehentlich selbst aussperrt.
+ */
+export function isTwitchLoginAllowed(login: string): boolean {
+  const allowed = env.allowedTwitchLogins;
+  if (!allowed) return true;
+
+  const normalized = login.trim().replace(/^@/, '').toLowerCase();
+  if (normalized.length === 0) return false;
+  if (env.ownerTwitchLogin && normalized === env.ownerTwitchLogin) return true;
+
+  return allowed.includes(normalized);
+}
 
 /** Fuer die Statusanzeige im Dashboard: was ist konfiguriert, was fehlt? */
 export function configReport(): { key: string; ok: boolean }[] {
@@ -154,6 +187,8 @@ export function configReport(): { key: string; ok: boolean }[] {
     'TWITCH_EVENTSUB_SECRET',
     'SPOTIFY_CLIENT_ID',
     'SPOTIFY_CLIENT_SECRET',
+    // Ohne CRON_SECRET lehnt /api/cron/sync im Produktivbetrieb jeden Aufruf ab.
+    'CRON_SECRET',
   ];
 
   return [

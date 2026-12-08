@@ -6,7 +6,10 @@ import { TWITCH_STREAMER_SCOPES } from '@/lib/twitch/config';
 
 const ERRORS: Record<string, string> = {
   session: 'Deine Sitzung ist abgelaufen. Bitte melde dich neu an.',
-  state: 'Die Anmeldung konnte nicht verifiziert werden. Bitte nochmal versuchen.',
+  state:
+    'Die Anmeldung konnte nicht verifiziert werden. Bitte nochmal versuchen – im selben Browser, in dem du sie gestartet hast.',
+  notallowed:
+    'Diese SongPilot-Instanz ist privat. Dein Twitch-Account ist hier nicht freigeschaltet.',
   denied: 'Du hast den Zugriff bei Twitch abgelehnt.',
   token: 'Twitch hat kein Token ausgegeben. Bitte nochmal versuchen.',
   config: 'Die App ist nicht vollständig konfiguriert. Details unter /api/health.',

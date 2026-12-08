@@ -12,12 +12,22 @@ import {
   verifySessionToken,
   type SessionPayload,
 } from '@/lib/session';
-import { appUrl } from '@/env';
+import { appUrl, isTwitchLoginAllowed } from '@/env';
 import { settle } from '@/lib/util/result';
 
+/**
+ * Liest die Sitzung aus dem Cookie.
+ *
+ * Steht der Account nicht (mehr) auf der Zugangsliste einer privaten Instanz,
+ * zaehlt die Sitzung nicht - auch wenn das Cookie noch 30 Tage gueltig waere.
+ * Sonst wuerde das Eintragen von ALLOWED_TWITCH_LOGINS erst Wochen spaeter
+ * greifen.
+ */
 export async function readSession(): Promise<SessionPayload | null> {
   const store = await cookies();
-  return verifySessionToken(store.get(SESSION_COOKIE)?.value);
+  const session = await verifySessionToken(store.get(SESSION_COOKIE)?.value);
+  if (session && !isTwitchLoginAllowed(session.twitchLogin)) return null;
+  return session;
 }
 
 export async function setSessionCookie(token: string): Promise<void> {
