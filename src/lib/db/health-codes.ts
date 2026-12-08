@@ -59,7 +59,7 @@ export const DATABASE_HINTS: Record<DatabaseHealthCode, string> = {
   functions_missing:
     'Tabellen sind da, aber die sp_*-Funktionen fehlen. Nicht alle Migrationen wurden angewendet (siehe docs/SELBST-HOSTEN.md, Datenbank).',
   key_rejected:
-    'Supabase lehnt den Service-Key ab. SUPABASE_SERVICE_ROLE_KEY pruefen (nicht den anon-Key verwenden).',
+    'Supabase verweigert den Zugriff. Entweder ist SUPABASE_SERVICE_ROLE_KEY falsch (nicht den anon- oder publishable-Key verwenden), oder den Tabellen fehlen die Rechte fuer service_role - dann die Migrationen in der aktuellen Version erneut einspielen.',
   config_missing:
     'Supabase-URL oder Service-Key fehlt in der Umgebung. Siehe docs/SELBST-HOSTEN.md, Datenbank.',
   unreachable: 'Supabase ist nicht erreichbar.',

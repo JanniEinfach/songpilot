@@ -71,6 +71,34 @@ describe('Migrations-Sammeldatei (npm run db:bundle)', () => {
     expect(open.rows).toEqual([]);
   });
 
+  it('gibt service_role jede Tabelle frei - auch ohne Supabase-Standardrechte', async () => {
+    // Supabase vergibt seit 2026 keine automatischen Rechte mehr auf neue
+    // Tabellen. PGlite vergibt nie welche - hier zaehlt also nur, was die
+    // Migrationen selbst vergeben. Fehlt eine Tabelle, bekaeme der Server auf
+    // einem frischen Supabase-Projekt "permission denied for table".
+    const missing = await db.query<{ relname: string }>(`
+      select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind = 'r'
+        and not (
+          has_table_privilege('service_role', c.oid, 'select')
+          and has_table_privilege('service_role', c.oid, 'insert')
+          and has_table_privilege('service_role', c.oid, 'update')
+          and has_table_privilege('service_role', c.oid, 'delete')
+        )
+    `);
+    expect(missing.rows).toEqual([]);
+  });
+
+  it('gibt anon und authenticated keine Tabelle frei', async () => {
+    const exposed = await db.query<{ relname: string }>(`
+      select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind = 'r'
+        and (has_table_privilege('anon', c.oid, 'select')
+          or has_table_privilege('authenticated', c.oid, 'select'))
+    `);
+    expect(exposed.rows).toEqual([]);
+  });
+
   it('gibt keine sp_*-Funktion fuer anon oder authenticated frei', async () => {
     const callable = await db.query<{ proname: string }>(`
       select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
