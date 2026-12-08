@@ -153,6 +153,18 @@ try {
     )
   `);
 
+  // Auch diese Hilfstabelle liegt in "public" und waere ohne RLS ueber die
+  // Supabase-API sichtbar, sobald jemand einen gueltigen Key hat. Der
+  // Security-Advisor von Supabase meldet sie sonst als Fehler.
+  await client.query(`
+    alter table ${TRACKING_TABLE} enable row level security;
+    do $$ begin
+      if exists (select 1 from pg_roles where rolname = 'anon') then
+        execute 'revoke all on table ${TRACKING_TABLE} from anon, authenticated';
+      end if;
+    end $$;
+  `);
+
   const known = new Map(
     (await client.query(`select name, checksum from ${TRACKING_TABLE}`)).rows.map((row) => [
       row.name,

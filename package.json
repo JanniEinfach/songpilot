@@ -4,7 +4,7 @@
   "private": true,
   "description": "Multi-Tenant Twitch <> Spotify Song-Request-Bot mit OBS-Overlay",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "next dev",
@@ -16,9 +16,11 @@
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "secrets": "node scripts/gen-secrets.mjs",
-    "db:push": "supabase db push",
+    "db:push": "npx supabase db push",
     "worker": "node worker/index.mjs",
+    "worker:local": "node --env-file=.env.local worker/index.mjs",
     "db:migrate": "node scripts/migrate.mjs",
+    "db:bundle": "node scripts/bundle-migrations.mjs",
     "db:find-host": "node scripts/find-db-host.mjs",
     "env:public": "node scripts/set-public-env.mjs",
     "bot:token": "node scripts/bot-token.mjs"
