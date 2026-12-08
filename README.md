@@ -4,6 +4,10 @@
 Dashboard, Limits, Channel-Points-Integration und Mehrbenutzer-Betrieb.
 Läuft komplett serverless auf **Vercel + Supabase**.
 
+> **Lieber deine eigene Instanz statt der öffentlichen Seite?**
+> Schritt für Schritt – auf Vercel + Supabase oder lokal auf deinem PC:
+> **[docs/SELBST-HOSTEN.md](docs/SELBST-HOSTEN.md)**
+
 ```
 Zuschauer                Twitch                  SongPilot (Vercel)         Spotify
 ─────────                ──────                  ──────────────────         ───────
@@ -105,17 +109,22 @@ eigenes Overlay-Token und eigene Spotify-Verbindung. Alle OAuth-Tokens liegen
 
 Wer sich neu anmeldet, landet im Assistenten unter `/dashboard/setup`: vier
 Schritte, jeder Wert kopierfertig. Der Kern davon ist die **eigene Spotify-App**
-des Streamers. Spotify lässt einer fremden App im Development-Mode nur
-**25 Nutzer** zu, und jeder müsste einzeln per E-Mail freigeschaltet werden –
-als offenes Angebot ist das keine Grundlage. Mit eigener App entfällt das Limit
-vollständig, und die Spotify-Zugriffe laufen über den Zugang des Streamers.
+des Streamers. Spotify lässt eine App im Development-Mode nur von wenigen,
+einzeln per E-Mail freigeschalteten Nutzern verwenden (bei Apps, die seit
+Februar 2026 angelegt wurden, höchstens **fünf**) – als offenes Angebot ist das
+keine Grundlage. Mit eigener App gilt das Limit pro Streamer, und die
+Spotify-Zugriffe laufen über dessen eigenen Zugang.
 
 Was vor einer öffentlichen Ankündigung noch zu setzen ist, steht in
 **[docs/LAUNCH.md](docs/LAUNCH.md)** – inklusive fertiger Ankündigungstexte.
 
 ---
 
-## Schnellstart
+## Selbst hosten
+
+Die komplette Anleitung – Vercel + Supabase, lokal mit Tunnel oder lokal ganz
+ohne öffentliche Adresse – steht in **[docs/SELBST-HOSTEN.md](docs/SELBST-HOSTEN.md)**.
+Kurzfassung für Entwickler:
 
 ```bash
 # 1. Abhängigkeiten
@@ -125,23 +134,22 @@ npm install
 cp .env.example .env.local
 npm run secrets
 
-# 3. Datenbank aufsetzen (Supabase-Projekt anlegen, dann)
-npx supabase link --project-ref <dein-ref>
-npm run db:push
+# 3. Datenbank: Supabase-Projekt anlegen, dann die Sammeldatei im SQL-Editor ausführen
+npm run db:bundle          # -> supabase/_all-migrations.sql
+#    oder per CLI:  npx supabase link --project-ref <dein-ref> && npm run db:push
 
 # 4. Lokal starten
 npm run dev
 ```
 
-Twitch- und Spotify-App anlegen, Schlüssel eintragen: **[docs/SETUP.md](docs/SETUP.md)**
-Deployment auf Vercel: **[docs/DEPLOY.md](docs/DEPLOY.md)**
+Betrieb der öffentlichen Instanz auf Vercel: **[docs/DEPLOY.md](docs/DEPLOY.md)**
 Anderen Streamern anbieten: **[docs/LAUNCH.md](docs/LAUNCH.md)**
 
 ### Voraussetzungen
-- Node 20+
+- Node 22+
 - **Spotify Premium** (die Wiedergabesteuerung der Spotify-API verlangt das)
 - Supabase-Projekt (kostenlos reicht)
-- Vercel-Account (Hobby reicht, siehe Cron-Hinweis in DEPLOY.md)
+- Vercel-Account (Hobby reicht) – oder ein eigener PC, siehe SELBST-HOSTEN.md
 
 ---
 
@@ -173,7 +181,7 @@ src/
 ├── middleware.ts                 nonce-CSP + Zugangsschutz
 supabase/migrations/              Schema, Funktionen, RLS
 worker/                           optionaler IRC-Reader (siehe worker/README.md)
-tests/                            563 Tests, inkl. echtem Postgres via PGlite
+tests/                            603 Tests, inkl. echtem Postgres via PGlite
 docs/                             Setup, Deployment, Architektur, OBS, Befehle
 ```
 
@@ -188,7 +196,7 @@ prüft anschließend `/api/health` der Live-URL. Ein roter Test deployt nicht.
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
-npm test            # 563 Tests (499 Unit + 64 Postgres-Integration)
+npm test            # 603 Tests (532 Unit + 71 Postgres-Integration)
 npm run build       # Produktionsbuild
 ```
 
@@ -221,6 +229,14 @@ Zwei Entscheidungen erklären fast das ganze Design – Details in
    SongPilot hält die Reihenfolge in Postgres und gibt immer nur genau einen
    Song im Voraus an Spotify. Deshalb funktionieren `!wrongsong`, Vorziehen und
    `!clearqueue` wirklich – und nicht nur in der Anzeige.
+
+---
+
+## Sicherheit
+
+Tokens liegen verschlüsselt in der Datenbank, RLS ist überall aktiv, Schlüssel
+gehören nie ins Repo. Was SongPilot wie schützt und wie du eine Lücke **privat**
+meldest: **[SECURITY.md](SECURITY.md)**.
 
 ---
 

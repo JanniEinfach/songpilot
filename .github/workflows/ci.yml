@@ -74,7 +74,7 @@ jobs:
         run: npm run lint
 
       - name: Tests
-        # Enthaelt 35 Integrationstests gegen echtes Postgres (PGlite, WASM) -
+        # Enthaelt die Integrationstests gegen echtes Postgres (PGlite, WASM) -
         # laeuft ohne Docker und ohne Datenbank-Zugangsdaten.
         run: npm test
 

@@ -20,7 +20,7 @@
  *   node worker/index.mjs
  *
  * Laeuft auf jedem Always-on-Host (Fly.io, Railway, Raspberry Pi, eigener PC).
- * Keine npm-Abhaengigkeiten - nur Node >= 20.
+ * Keine npm-Abhaengigkeiten - nur Node >= 22 (eingebautes WebSocket).
  * =============================================================================
  */
 
