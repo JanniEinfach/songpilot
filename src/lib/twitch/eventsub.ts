@@ -89,6 +89,18 @@ export async function ensureSubscriptions(
   channel: ChannelRow,
   settings: SettingsRow,
 ): Promise<Result<{ created: string[]; kept: string[]; removed: string[] }, string>> {
+  const callback = eventSubCallbackUrl();
+
+  // Twitch liefert Webhooks nur an oeffentliches HTTPS auf Port 443. Lokal
+  // (http://127.0.0.1:3000) waere jeder Versuch eine Absage von Twitch mit
+  // wenig hilfreicher Meldung - deshalb vorher klar sagen, was stattdessen geht.
+  if (!callback.startsWith('https://')) {
+    return err(
+      `Twitch schickt den Chat nur an eine oeffentliche HTTPS-Adresse, APP_URL ist ${appUrl()}. ` +
+        'Lokal ohne Tunnel liest der IRC-Worker den Chat mit (npm run worker:local).',
+    );
+  }
+
   const tokenResult = await appToken();
   if (!tokenResult.ok) return err(tokenResult.error);
   const token = tokenResult.value;
@@ -96,7 +108,6 @@ export async function ensureSubscriptions(
   const existingResult = await listExisting(token, channel.twitch_user_id);
   if (!existingResult.ok) return err(existingResult.error);
 
-  const callback = eventSubCallbackUrl();
   const secret = deriveEventSubSecret(channel.twitch_user_id);
   const plans = desiredSubscriptions(channel, settings);
 

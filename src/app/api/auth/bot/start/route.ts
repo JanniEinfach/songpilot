@@ -1,9 +1,10 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 
 import { appUrl, env } from '@/env';
 import { readSession } from '@/lib/auth';
 import { randomToken } from '@/lib/crypto';
 import { saveOAuthState } from '@/lib/db/misc';
+import { canonicalStartUrl, setOAuthCookie } from '@/lib/oauth-binding';
 import { buildTwitchAuthorizeUrl } from '@/lib/twitch/oauth';
 import { errorMessage, log } from '@/lib/util/log';
 
@@ -22,7 +23,10 @@ export const dynamic = 'force-dynamic';
  * URL muesste man von Hand in der Twitch-Konsole eintragen. Auseinandergehalten
  * werden die beiden Ablaeufe ueber den provider-Wert des States.
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const canonical = canonicalStartUrl(request.url, appUrl());
+  if (canonical) return NextResponse.redirect(canonical);
+
   try {
     const session = await readSession();
     if (!session) return NextResponse.redirect(`${appUrl()}/login`);
@@ -44,7 +48,12 @@ export async function GET() {
     // force_verify erzwingt die Kontoauswahl. Ohne das nimmt Twitch
     // stillschweigend den Account, der im Browser gerade angemeldet ist - und
     // das ist erfahrungsgemaess der eigene, nicht der Bot.
-    return NextResponse.redirect(buildTwitchAuthorizeUrl(state, { bot: true, forceVerify: true }));
+    return setOAuthCookie(
+      NextResponse.redirect(buildTwitchAuthorizeUrl(state, { bot: true, forceVerify: true })),
+      'twitch',
+      state,
+      appUrl().startsWith('https://'),
+    );
   } catch (error) {
     log.error('auth.bot.start.failed', { error: errorMessage(error) });
     return NextResponse.redirect(`${appUrl()}/dashboard?bot=error`);

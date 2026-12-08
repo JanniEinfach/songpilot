@@ -1,25 +1,31 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { appUrl } from '@/env';
+import { appUrl, isTwitchLoginAllowed } from '@/env';
 import { setSessionCookie } from '@/lib/auth';
 import { encryptSecret } from '@/lib/crypto';
 import { ensureSettings, upsertChannelFromTwitch } from '@/lib/db/channels';
 import { consumeOAuthState } from '@/lib/db/misc';
 import { saveBotAccount } from '@/lib/db/bot-account';
 import { env } from '@/env';
+import { clearOAuthCookie, oauthCookieName, stateMatchesCookie } from '@/lib/oauth-binding';
 import { TWITCH_BOT_SCOPES } from '@/lib/twitch/config';
 import { createSessionToken } from '@/lib/session';
 import { ensureSubscriptions } from '@/lib/twitch/eventsub';
 import { getSelf } from '@/lib/twitch/helix';
 import { refreshLiveStatus } from '@/lib/twitch/live';
-import { exchangeTwitchCode } from '@/lib/twitch/oauth';
+import { exchangeTwitchCode, revokeTwitchToken } from '@/lib/twitch/oauth';
 import { errorMessage, log } from '@/lib/util/log';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+/** Jede Antwort dieser Route raeumt das State-Cookie wieder ab. */
+function finish(response: NextResponse): NextResponse {
+  return clearOAuthCookie(response, 'twitch', appUrl().startsWith('https://'));
+}
+
 function fail(reason: string): NextResponse {
-  return NextResponse.redirect(`${appUrl()}/login?error=${reason}`);
+  return finish(NextResponse.redirect(`${appUrl()}/login?error=${reason}`));
 }
 
 export async function GET(request: NextRequest) {
@@ -33,13 +39,21 @@ export async function GET(request: NextRequest) {
   const state = params.get('state');
   if (!code || !state) return fail('state');
 
+  // Nur der Browser, der die Anmeldung gestartet hat, darf sie abschliessen.
+  // Sonst liesse sich jemandem eine fremde Rueckleitung unterschieben, und er
+  // waere danach im Konto des Angreifers angemeldet (siehe oauth-binding).
+  if (!stateMatchesCookie(state, request.cookies.get(oauthCookieName('twitch'))?.value)) {
+    log.warn('auth.twitch.state.unbound');
+    return fail('state');
+  }
+
   try {
     // Zuerst pruefen, ob das die Anmeldung des Bot-Accounts ist. Beide
     // Ablaeufe teilen sich diese Callback-URL, damit in der Twitch-Konsole
     // keine zweite eingetragen werden muss - unterschieden werden sie am
     // provider des States, der nur einmal verwendbar ist.
     const botState = await consumeOAuthState(state, 'twitch-bot');
-    if (botState) return await completeBotLogin(code, botState.channelId);
+    if (botState) return finish(await completeBotLogin(code, botState.channelId));
 
     const stored = await consumeOAuthState(state, 'twitch');
     if (!stored) return fail('state');
@@ -54,6 +68,15 @@ export async function GET(request: NextRequest) {
     if (!profile.ok) {
       log.warn('auth.twitch.profile.failed', { error: profile.error });
       return fail('token');
+    }
+
+    // Private Instanz: wer nicht auf der Liste steht, bekommt weder Kanal noch
+    // Sitzung. Das eben ausgestellte Token wird gleich wieder zurueckgegeben,
+    // damit die App nicht in seinen Twitch-Verbindungen haengen bleibt.
+    if (!isTwitchLoginAllowed(profile.value.login)) {
+      log.warn('auth.twitch.login.not_allowed', { login: profile.value.login });
+      await revokeTwitchToken(tokens.value.accessToken).catch(() => undefined);
+      return fail('notallowed');
     }
 
     const channel = await upsertChannelFromTwitch({
@@ -96,7 +119,7 @@ export async function GET(request: NextRequest) {
     await setSessionCookie(token);
 
     const target = stored.redirect ?? '/dashboard';
-    return NextResponse.redirect(`${appUrl()}${target}`);
+    return finish(NextResponse.redirect(`${appUrl()}${target}`));
   } catch (error) {
     log.error('auth.twitch.callback.failed', { error: errorMessage(error) });
     return fail('config');

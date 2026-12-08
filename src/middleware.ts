@@ -11,7 +11,20 @@ import { SESSION_COOKIE, verifySessionToken } from '@/lib/session';
 
 const DASHBOARD_PREFIX = '/dashboard';
 
-function buildCsp(nonce: string, isDev: boolean): string {
+/**
+ * `upgrade-insecure-requests` nur, wenn die Seite selbst per HTTPS kommt.
+ *
+ * Wer SongPilot lokal mit `npm start` betreibt (http://127.0.0.1:3000 oder
+ * eine Adresse im Heimnetz), bekaeme sonst jede Datei der Seite auf https://
+ * umgeschrieben - die es dort nicht gibt. Die Seite bliebe ohne Skripte und
+ * Styles. Auf Vercel ist jede Anfrage HTTPS, dort aendert sich nichts.
+ */
+function isHttpsRequest(request: NextRequest): boolean {
+  if (request.nextUrl.protocol === 'https:') return true;
+  return request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() === 'https';
+}
+
+function buildCsp(nonce: string, isDev: boolean, upgradeInsecure: boolean): string {
   const scriptSrc = isDev
     ? "'self' 'unsafe-inline' 'unsafe-eval'"
     : `'self' 'nonce-${nonce}' 'strict-dynamic'`;
@@ -28,14 +41,14 @@ function buildCsp(nonce: string, isDev: boolean): string {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    ...(isDev ? [] : ['upgrade-insecure-requests']),
+    ...(isDev || !upgradeInsecure ? [] : ['upgrade-insecure-requests']),
   ].join('; ');
 }
 
 export async function middleware(request: NextRequest) {
   const isDev = process.env.NODE_ENV !== 'production';
   const nonce = crypto.randomUUID().replace(/-/g, '');
-  const csp = buildCsp(nonce, isDev);
+  const csp = buildCsp(nonce, isDev, isHttpsRequest(request));
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);

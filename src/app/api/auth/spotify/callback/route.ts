@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { appUrl } from '@/env';
+import { readSession } from '@/lib/auth';
 import { encryptSecret } from '@/lib/crypto';
 import { findChannelById, updateChannel } from '@/lib/db/channels';
 import { consumeOAuthState } from '@/lib/db/misc';
+import { clearOAuthCookie, oauthCookieName, stateMatchesCookie } from '@/lib/oauth-binding';
 import { getSpotifyProfile } from '@/lib/spotify/api';
 import { exchangeSpotifyCode, spotifyAppFor } from '@/lib/spotify/oauth';
 import { errorMessage, log } from '@/lib/util/log';
@@ -12,7 +14,11 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 function back(status: string): NextResponse {
-  return NextResponse.redirect(`${appUrl()}/dashboard?spotify=${status}`);
+  return clearOAuthCookie(
+    NextResponse.redirect(`${appUrl()}/dashboard?spotify=${status}`),
+    'spotify',
+    appUrl().startsWith('https://'),
+  );
 }
 
 export async function GET(request: NextRequest) {
@@ -24,9 +30,25 @@ export async function GET(request: NextRequest) {
   const state = params.get('state');
   if (!code || !state) return back('state');
 
+  // Ohne diese Pruefung genuegte ein Link auf die Spotify-Freigabe mit dem
+  // State eines fremden Kanals: das Spotify-Konto des Klickenden landete dann
+  // in genau diesem Kanal (siehe oauth-binding).
+  if (!stateMatchesCookie(state, request.cookies.get(oauthCookieName('spotify'))?.value)) {
+    log.warn('auth.spotify.state.unbound');
+    return back('state');
+  }
+
   try {
     const stored = await consumeOAuthState(state, 'spotify');
     if (!stored?.channelId) return back('state');
+
+    // Zweite Sicherung: verknuepft wird nur der Kanal, der in diesem Browser
+    // angemeldet ist.
+    const session = await readSession();
+    if (!session || session.channelId !== stored.channelId) {
+      log.warn('auth.spotify.session.mismatch', { channelId: stored.channelId });
+      return back('state');
+    }
 
     const channel = await findChannelById(stored.channelId);
     if (!channel) return back('state');

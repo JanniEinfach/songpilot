@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 
-import { appUrl, configReport, hasPlatformSpotifyApp } from '@/env';
+import { appUrl, configReport, env, hasPlatformSpotifyApp } from '@/env';
 import { checkDatabase } from '@/lib/db/health';
 import { readSchemaInventory } from '@/lib/db/inventory';
 import { checkBot } from '@/lib/twitch/bot-health';
@@ -87,6 +87,8 @@ export async function GET(request: NextRequest) {
       },
       ...(inventory ? { schema: inventory } : {}),
       platformSpotifyApp: hasPlatformSpotifyApp(),
+      // Private Instanz (ALLOWED_TWITCH_LOGINS gesetzt)? Nur ja/nein, keine Namen.
+      loginRestricted: env.allowedTwitchLogins !== null,
       nextSteps,
       time: new Date().toISOString(),
     },

@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
-import { env } from '@/env';
+import { appUrl, env } from '@/env';
 import { requireChannelOrThrow } from '@/lib/auth';
 import { blockByInput } from '@/lib/bot/blocking';
 import { translator } from '@/lib/bot/messages';
@@ -508,9 +508,11 @@ export async function inviteCoopAction(form: FormData): Promise<void> {
 
   const partner = await findChannelForCoop(login);
   if (!partner) {
+    // Die Adresse dieser Instanz nennen, nicht die oeffentliche: wer SongPilot
+    // selbst betreibt, laedt Leute auf SEINE Instanz ein.
     throw new Error(
       `"${login}" nutzt SongPilot noch nicht. Er muss sich einmal unter ` +
-        'songpilot.vercel.app mit Twitch anmelden – danach kannst du ihn einladen.',
+        `${new URL(appUrl()).host} mit Twitch anmelden – danach kannst du ihn einladen.`,
     );
   }
 
